@@ -6,31 +6,31 @@
 
 ## Phase 1：确定性内核 + Skill 管理 + Webhook 推送 + CLI / MCP（Tasks 1–7）
 
-- [ ] **T1. 项目骨架、路径边界护栏与 SQLite WAL 数据库初始化**
+- [x] **T1. 项目骨架、路径边界护栏与 SQLite WAL 数据库初始化**
   - 建立 `package.json`（Node >= 22 + TypeScript）、`tsconfig.json`、安全数据目录解析（拦截 `.git` 内部目录、未展开占位符与 symlink 穿越）、8 张核心表 DDL（`node:sqlite` WAL）及 `0600` 密钥隔离存储模块。
   - **验证**：`npm test -- test/storage-guard.test.mjs` 断言非法 `HOTSPOT_STUDIO_DATA_HOME` 被拒、WAL 模式启用、密钥文件权限为 `0600` 且脱敏展示无明文泄露。
 
-- [ ] **T2. 分析方向（Direction）多版本引擎与 Diff / Rollback**
+- [x] **T2. 分析方向（Direction）多版本引擎与 Diff / Rollback**
   - 实现方向创建、编辑自动升版（`v1 → v2 → v3`）、克隆、版本差异计算（`diff`）、基于历史版本生成新版本回滚（绝不删改旧版）与 SHA-256 完整性记录。
   - **验证**：`npm test -- test/direction-versioning.test.mjs` 断言 `v1` 升 `v2` 后 `v1` 不可变、回滚产生 `v4` 且保留 `v2/v3`、Diff 准确输出增删改字段。
 
-- [ ] **T3. 独立 Skill 管理模块、统一信号信封与单源隔离熔断**
+- [x] **T3. 独立 Skill 管理模块、统一信号信封与单源隔离熔断**
   - 实现 `skills` 注册表 CRUD、统一信号信封校验与 `raw_snapshots/` 归档、`ingest_skill_output` 入口、单 Skill 独立超时与失败降级披露、只读健康检查（绝不回显明文 Token）。
   - **验证**：`npm test -- test/skill-registry.test.mjs` 断言动态注册新 Skill 立即可被方向绑定、3 源中 1 源超时仍正常完成 2/3 汇合并披露失败源。
 
-- [ ] **T4. 首批 3 个内置/预登记上游 Skill 适配器 + 内置模板**
+- [x] **T4. 首批 3 个内置/预登记上游 Skill 适配器 + 内置模板**
   - 落地 `builtin-rss-hotlist`（免登录 RSS/Atom + 公开热榜解析器）、`deepxiv-cli` 适配器（复用 `~/.local/bin/deepxiv`，含 `trending` 500 降级为 `search --date-from`）、`last30days-cn` 隔离适配及 4 套输出模板（含吸收 `hot-spot` 精华的 `hotspot_script` 模板）。
   - **验证**：`npm test -- test/adapters.test.mjs` 使用本地离线 fixture 与只读实测验证三类适配器均正确归一化为标准信号信封。
 
-- [ ] **T5. 多入口汇报任务（Task）、去重同频聚类与上期 Delta 引擎**
+- [x] **T5. 多入口汇报任务（Task）、去重同频聚类与上期 Delta 引擎**
   - 实现多任务多时间点配置（绑定 `latest` 或固定方向版本）、不可变 `run_id` 快照、URL/标题指纹去重、跨源同频度 `resonance_count` 计算、单一话题配额裁剪及相对上期报告的 `new / rising / steady / cooling` 自动标定。
   - **验证**：`npm test -- test/convergence.test.mjs` 断言多源同题归并 `resonance_count = 3` 置顶、二期运行准确识别新增与退潮热点、重跑产生新 `run_id` 不覆写旧报告。
 
-- [ ] **T6. 零 API Key 两段式编译（`Prepare + Commit`）与人工批注保护**
+- [x] **T6. 零 API Key 两段式编译（`Prepare + Commit`）与人工批注保护**
   - 实现 `prepare_run_context`（生成 `prep_token` + `valid_signal_ids` 白名单 + 方向口径切片）与 `commit_report`（硬校验伪造信号 ID 拦截、防密钥泄露扫描、`user_notes` 只读保护）及本地 Markdown 单向导出。
   - **验证**：`npm test -- test/prepare-commit.test.mjs` 断言伪造信号 ID 返回结构化自愈错误、合法提交落盘成功、重复提交不覆盖既有 `user_notes`。
 
-- [ ] **T7. 推送通道 / Webhook 引擎（飞书卡片 + 加签 + 关键词 + 审核门禁 + 补发）与 CLI / MCP 暴露**
+- [x] **T7. 推送通道 / Webhook 引擎（飞书卡片 + 加签 + 关键词 + 审核门禁 + 补发）与 CLI / MCP 暴露**
   - 实现飞书自定义机器人互动卡片渲染、HMAC-SHA256 加签、必含关键词预检、24 KB 体积截断护栏、`auto` vs `review_required` 门禁、静音门槛/静默时段跳过、幂等防重锁、退避重试、审计流水与一键补发；完成 `hotspot-studio-cli.mjs`（全 `--json` 自愈报错）与分级 MCP Server（`--mode=readonly|agent|app`）。
   - **验证**：`npm test -- test/delivery-webhooks.test.mjs test/mcp-cli.test.mjs` 通过本地 Mock HTTP Server 校验飞书签名算法、关键词补齐、超长截断、大群待审拦截、静音跳过、断网失败后单条一键补发及 CLI/MCP 端到端协议。
 

@@ -1,0 +1,29 @@
+{
+  "name": "hotspot-studio",
+  "version": "1.0.0",
+  "description": "Local-First 市场热点分析工作台：独立 Skill 管理模块、前端多版本分析方向、多任务多时间点汇合、零 API Key 两段式分析与飞书 Webhook 审核推送闭环。",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "hotspot-studio": "./bin/hotspot-studio-cli.mjs",
+    "hotspot-studio-mcp": "./bin/hotspot-studio-mcp.mjs"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --no-warnings --import tsx --test test/*.test.ts",
+    "cli": "node --no-warnings dist/cli/index.js"
+  },
+  "dependencies": {
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}
