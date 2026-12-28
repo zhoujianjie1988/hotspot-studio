@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { HotspotError } from "../errors.js";
 import { assertPathInside } from "./paths.js";
 
 export interface SecretEntry {
@@ -25,19 +26,42 @@ export class SecretVault {
     if (!fs.existsSync(this.secretsFile)) return {};
     const raw = fs.readFileSync(this.secretsFile, "utf8").trim();
     if (!raw) return {};
-    return JSON.parse(raw) as SecretMap;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("secrets.json 根结构必须为 JSON 对象");
+      }
+      return parsed as SecretMap;
+    } catch (err) {
+      throw new HotspotError({
+        code: "SECRETS_STORE_CORRUPT",
+        message: `读取密钥隔离文件失败: ${err instanceof Error ? err.message : String(err)}`,
+        recovery: "user",
+        fix: `检查 ${this.secretsFile} 文件格式与权限（0600），修复或备份后重试。`,
+      });
+    }
   }
 
   private writeAll(map: SecretMap): void {
     fs.mkdirSync(this.secretsHome, { recursive: true, mode: 0o700 });
-    const tmp = assertPathInside(this.secretsHome, `.secrets.${process.pid}.${Date.now()}.tmp`);
-    fs.writeFileSync(tmp, JSON.stringify(map, null, 2) + "\n", {
-      encoding: "utf8",
-      mode: 0o600,
-    });
-    fs.chmodSync(tmp, 0o600);
-    fs.renameSync(tmp, this.secretsFile);
-    fs.chmodSync(this.secretsFile, 0o600);
+    const nonce = crypto.randomBytes(4).toString("hex");
+    const tmp = assertPathInside(this.secretsHome, `.secrets.${process.pid}.${Date.now()}.${nonce}.tmp`);
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(map, null, 2) + "\n", {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+      fs.chmodSync(tmp, 0o600);
+      fs.renameSync(tmp, this.secretsFile);
+      fs.chmodSync(this.secretsFile, 0o600);
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      } catch {
+        // ignore cleanup error
+      }
+      throw err;
+    }
   }
 
   put(entry: Omit<SecretEntry, "updatedAt">, existingRef?: string): string {

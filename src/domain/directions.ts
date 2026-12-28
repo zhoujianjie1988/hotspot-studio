@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { HotspotError } from "../errors.js";
+import { runInTransaction } from "../storage/db.js";
 import {
   DirectionConfigSchema,
   type DirectionConfig,
@@ -171,8 +172,7 @@ export class DirectionService {
       const id = `dir_${crypto.randomBytes(6).toString("hex")}`;
       const slug = slugify(input.slug || input.name);
       const versionId = `dv_${crypto.randomBytes(6).toString("hex")}`;
-      this.db.exec("BEGIN");
-      try {
+      runInTransaction(this.db, () => {
         this.db
           .prepare(
             `INSERT INTO directions (id, slug, name, description, current_version, status, created_at, updated_at)
@@ -193,11 +193,7 @@ export class DirectionService {
             sha256,
             now
           );
-        this.db.exec("COMMIT");
-      } catch (err) {
-        this.db.exec("ROLLBACK");
-        throw err;
-      }
+      });
 
       const direction = this.getByIdOrSlug(id)!;
       const version = this.getVersion(id, 1)!;
@@ -206,8 +202,7 @@ export class DirectionService {
 
     const nextVersion = existing.current_version + 1;
     const versionId = `dv_${crypto.randomBytes(6).toString("hex")}`;
-    this.db.exec("BEGIN");
-    try {
+    runInTransaction(this.db, () => {
       this.db
         .prepare(
           `INSERT INTO direction_versions (id, direction_id, version, config_json, change_note, sha256, created_at)
@@ -236,11 +231,7 @@ export class DirectionService {
           now,
           existing.id
         );
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+    });
 
     const direction = this.getByIdOrSlug(existing.id)!;
     const version = this.getVersion(existing.id, nextVersion)!;

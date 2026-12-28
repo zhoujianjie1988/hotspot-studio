@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { HotspotError } from "../errors.js";
+import { runInTransaction } from "../storage/db.js";
 import { assertPathInside } from "../storage/paths.js";
 import type { SecretVault } from "../storage/secrets.js";
 import {
@@ -305,8 +306,7 @@ export class TaskRunService {
        WHERE id = ?`
     );
     const keepIds = new Set(updatedSignals.map((s) => s.id));
-    this.db.exec("BEGIN");
-    try {
+    runInTransaction(this.db, () => {
       for (const s of rawSignals) {
         if (!keepIds.has(s.id)) {
           this.db.prepare(`DELETE FROM signals WHERE id = ?`).run(s.id);
@@ -315,11 +315,7 @@ export class TaskRunService {
       for (const s of updatedSignals) {
         updateStmt.run(s.cluster_id, s.score, s.resonance_count, s.delta_tag, s.id);
       }
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+    });
     return clusters;
   }
 
@@ -684,8 +680,7 @@ export class TaskRunService {
 
     if (!existing) {
       const reportId = `rpt_${crypto.randomBytes(6).toString("hex")}`;
-      this.db.exec("BEGIN");
-      try {
+      runInTransaction(this.db, () => {
         this.db
           .prepare(
             `INSERT INTO reports (
@@ -713,11 +708,7 @@ export class TaskRunService {
         this.db
           .prepare(`UPDATE runs SET status = 'committed', finished_at = ? WHERE id = ?`)
           .run(now, run.id);
-        this.db.exec("COMMIT");
-      } catch (err) {
-        this.db.exec("ROLLBACK");
-        throw err;
-      }
+      });
       return this.getReport(reportId)!;
     }
 

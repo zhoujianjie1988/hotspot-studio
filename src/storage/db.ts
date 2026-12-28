@@ -150,8 +150,30 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_deliveries_sent_idempotent
 export function openDatabase(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA synchronous = NORMAL;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA_SQL);
   return db;
+}
+
+/**
+ * Run a synchronous SQLite mutation inside a BEGIN IMMEDIATE transaction so
+ * concurrent writers honor PRAGMA busy_timeout instead of failing mid-upgrade,
+ * and rollback errors never mask the original exception.
+ */
+export function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Ignore rollback failure when SQLite has already aborted the transaction.
+    }
+    throw err;
+  }
 }

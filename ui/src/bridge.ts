@@ -1,14 +1,51 @@
+import {
+  UI_STATE_STORAGE_KEY,
+  sanitizePersistedUiState,
+  type PersistedUiState,
+  type UpdateEventPayload,
+} from "./state";
+
+type DisposableLike = { dispose(): void } | (() => void) | void;
+
 interface OrcaFrameApi {
-  theme?: string;
-  on?: (event: string, cb: (payload: unknown) => void) => void;
+  theme?: string | { colorScheme?: "light" | "dark" };
+  on?: (event: string, cb: (payload: unknown) => void) => DisposableLike;
   plugin?: {
     request: (method: string, payload?: Record<string, unknown>) => Promise<unknown>;
-    on?: (event: string, cb: (payload: unknown) => void) => void;
+    on?: (event: string, cb: (payload: unknown) => void) => DisposableLike;
+  };
+  storage?: {
+    get: (key: string) => Promise<unknown>;
+    set: (key: string, value: unknown) => Promise<void>;
+    delete?: (key: string) => Promise<void>;
   };
 }
 
 function getOrca(): OrcaFrameApi | null {
+  if (typeof window === "undefined") return null;
   return (window as unknown as { orca?: OrcaFrameApi }).orca ?? null;
+}
+
+function toCleanup(disposable: DisposableLike): () => void {
+  if (typeof disposable === "function") {
+    return () => {
+      try {
+        disposable();
+      } catch {
+        // ignore cleanup error
+      }
+    };
+  }
+  if (disposable && typeof disposable === "object" && typeof disposable.dispose === "function") {
+    return () => {
+      try {
+        disposable.dispose();
+      } catch {
+        // ignore cleanup error
+      }
+    };
+  }
+  return () => {};
 }
 
 export function isOrcaHost(): boolean {
@@ -37,7 +74,7 @@ export async function rpc<T = unknown>(
   return res.data as T;
 }
 
-export async function getBotStatus(): Promise<{
+export async function getBotStatus(force = false): Promise<{
   ready: boolean;
   botName: string;
   reason?: string | null;
@@ -46,7 +83,7 @@ export async function getBotStatus(): Promise<{
   if (!orca?.plugin?.request) {
     return { ready: false, botName: "热点分析", reason: "非 Orca 宿主环境" };
   }
-  return (await orca.plugin.request("studio.botStatus")) as {
+  return (await orca.plugin.request("studio.botStatus", force ? { force: true } : {})) as {
     ready: boolean;
     botName: string;
     reason?: string | null;
@@ -83,6 +120,42 @@ export async function syncTaskAutomation(
   };
 }
 
-export function subscribeUpdates(cb: () => void): void {
-  getOrca()?.plugin?.on?.("studio.updated", () => cb());
+/**
+ * Subscribe to worker `studio.updated` events and return a real disposer so
+ * React effects / StrictMode double-mounts never leak duplicate listeners.
+ */
+export function subscribeUpdates(cb: (payload?: UpdateEventPayload) => void): () => void {
+  const pluginOn = getOrca()?.plugin?.on;
+  if (!pluginOn) return () => {};
+  const disp = pluginOn("studio.updated", (payload) => {
+    const normalized =
+      payload && typeof payload === "object" && !Array.isArray(payload)
+        ? (payload as UpdateEventPayload)
+        : undefined;
+    cb(normalized);
+  });
+  return toCleanup(disp);
+}
+
+export async function loadHostUiState(): Promise<PersistedUiState | null> {
+  const storage = getOrca()?.storage;
+  if (!storage?.get) return null;
+  try {
+    const raw = await storage.get(UI_STATE_STORAGE_KEY);
+    return sanitizePersistedUiState(raw);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveHostUiState(state: PersistedUiState): Promise<void> {
+  const storage = getOrca()?.storage;
+  if (!storage?.set) return;
+  const clean = sanitizePersistedUiState(state);
+  if (!clean) return;
+  try {
+    await storage.set(UI_STATE_STORAGE_KEY, clean);
+  } catch {
+    // Ignore transient storage errors.
+  }
 }
