@@ -1,0 +1,42 @@
+schema: spec-driven
+
+project:
+  name: hotspot-studio
+  product_name: 市场热点分析工作台（Hotspot Studio）
+  spec_version: v1.0-studio-plugin-spec
+  runtime_data_home: "~/.hotspot-studio/data/ (override via HOTSPOT_STUDIO_DATA_HOME)"
+  secrets_home: "~/.hotspot-studio/secrets/ (0600 isolated, never in Git or exports)"
+  companion_bot: "热点分析 (antigravity, ~/.orca/bots/bot-8)"
+  compliance_mode: personal_private_self_use
+
+contracts:
+  alignment_date: "2026-12-28"
+  primary: "CTR-001 (openspec@2.4.2)"
+  overlays:
+    - "CTR-002 (md-asset-spec@1.0.0 — 不可变快照与脱敏红线)"
+  experience_refs:
+    - "EXP-001 (两拍对齐与减法原则)"
+    - "EXP-002 (能力分层与物理隔离)"
+    - "EXP-003 (极简四 Tab 桌面工作台 + 手机端离线卡片 + 确定性护栏)"
+
+context: |
+  hotspot-studio：面向个人自用的完全独立闭环「市场热点分析 Studio 插件 + 专属 Bot（热点分析）」。
+  不依赖、不耦合「外源管理」或「研读助手」Bot，独立仓库、独立数据盘、独立运行。
+  核心定位：通过「独立 Skill 管理模块（输入端）+ 前端可视多版本分析方向 + 多任务多时间点调度 + 确定性汇合去重/跨源同频/上期对比 + 宿主 Bot 零 API Key 两段式分析（Prepare + Commit）+ 飞书/通用 Webhook 推送与审核门禁（输出端）」构成高信号、可回滚、防刷屏的市场热点汇报闭环。
+  技术栈对标 trace-to-artifact-studio：Node >= 22 纯 TypeScript 单进程内核 + Node 22 内置 node:sqlite（WAL 模式，多智能体无锁并发读）+ 标准 CLI + 分级 MCP Server（--mode=readonly|agent|app）+ Orca Manifest v2 trusted-worker 常驻四 Tab HTML 工作台（React 19 单文件产物）+ 手机端 render_visual_card 离线卡片。
+  数据与安全红线：
+  - 严禁向代码仓写入运行期热点数据、原始抓取样本或任何 Webhook URL / Secret / API Key；
+  - 启动入口拦截未展开占位符及指向含 .git 工作树内部的数据目录，全部文件读写走路径边界与 symlink 防穿越校验；
+  - Webhook URL、飞书加签 Secret 与上游 Skill Token 仅存于 ~/.hotspot-studio/secrets/（0600），前端列表与日志仅回显脱敏尾号；
+  - 历史方向版本（v1/v2...）、历史运行批次（Run）与人工批注区（USER_NOTES）不可静默覆盖，所有分析结论强锚定 valid_signal_ids。
+
+rules:
+  proposal:
+    - 必须明确契约对齐映射（硬边界 + Comply-or-Explain 偏离说明）及显式 Non-Goals
+    - 严禁在 propose 阶段编写任何业务源码（遵守 [CTR-001@2.4.2#H1]）
+  specs:
+    - 只写外部可观测行为与输入输出契约（SHALL/MUST + WHEN/THEN），不写死内部类名或临时实现（遵守 [CTR-001@2.4.2#H2]）
+    - CLI 报错统一支持 --json，返回结构化 code、message、recovery("agent"|"user") 与可执行 fix
+    - 明确声明多版本不可变性、幂等防重推、审核后推门禁与 0600 密钥隔离不变量
+  tasks:
+    - 控制在 10–15 条纵向切片任务内，每条附可执行验证命令或测试断言，测试随功能同组落地（遵守 [CTR-001@2.4.2#H3]）
