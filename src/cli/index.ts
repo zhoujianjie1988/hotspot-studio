@@ -1,5 +1,18 @@
 import { HotspotError, formatError } from "../errors.js";
 import { HotspotStudio } from "../studio.js";
+import { openInBrowser, startStandaloneUiServer } from "../web/server.js";
+import { initWorkspace } from "./init.js";
+
+const BOOLEAN_FLAGS = new Set([
+  "json",
+  "help",
+  "all",
+  "enabled",
+  "approve",
+  "force",
+  "open",
+  "demo",
+]);
 
 function parseArgs(argv: string[]) {
   const positionals: string[] = [];
@@ -13,7 +26,7 @@ function parseArgs(argv: string[]) {
       } else {
         const key = token.slice(2);
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith("--")) {
+        if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith("--")) {
           flags[key] = next;
           i++;
         } else {
@@ -55,6 +68,8 @@ export async function runCli(argv: string[]): Promise<number> {
       "Usage: hotspot-studio <group> <action> [options]",
       "",
       "Groups:",
+      "  init [--demo]                            幂等初始化零 Key 示例方向、任务与本地归档",
+      "  ui|serve [--port 4321] [--host 127.0.0.1] [--open]  启动独立本地 Web UI 服务",
       "  overview                                 查看工作台总览统计",
       "  direction list|save|versions|diff|rollback  分析方向多版本管理",
       "  skill list|register|health|enable|disable   上游 Skill 管理模块",
@@ -73,10 +88,118 @@ export async function runCli(argv: string[]): Promise<number> {
     return 0;
   }
 
+  const [group, action] = positionals;
+
+  if (group === "init") {
+    try {
+      const result = initWorkspace({
+        dataHome,
+        secretsHome,
+        demo: Boolean(flags.demo),
+      });
+      if (asJson) {
+        printOutput(result, true);
+      } else if (result.already_has_data) {
+        printOutput(
+          [
+            `Hotspot Studio 已跳过初始化（保留现有数据）：${result.data_home}`,
+            `现有统计：${result.summary.directions} 个方向 / ${result.summary.tasks} 个任务 / ${result.summary.channels} 个通道 / ${result.summary.skills} 个 Skill`,
+            `启动独立 Web UI：hotspot-studio ui --open`,
+          ].join("\n"),
+          false
+        );
+      } else {
+        printOutput(
+          [
+            `Hotspot Studio 初始化完成！`,
+            `数据目录: ${result.data_home}`,
+            `已创建零 Key 示例：`,
+            `  - 内置源: ${result.created.skill_slug}`,
+            `  - 归档通道: ${result.created.channel_id} (local_markdown)`,
+            `  - 分析方向: ${result.created.direction_id} (ai-tech-demo)`,
+            `  - 汇报任务: ${result.created.task_id}`,
+            `下一步：`,
+            ...result.next_steps.map((s) => `  $ ${s}`),
+          ].join("\n"),
+          false
+        );
+      }
+      return 0;
+    } catch (err) {
+      const formatted = formatError(err);
+      if (asJson) {
+        process.stdout.write(JSON.stringify(formatted, null, 2) + "\n");
+      } else {
+        process.stderr.write(`Error [${formatted.error.code}]: ${formatted.error.message}\nFix: ${formatted.error.fix}\n`);
+      }
+      return 1;
+    }
+  }
+
+  if (group === "ui" || group === "serve") {
+    try {
+      const host = getStr(flags, "host") || "127.0.0.1";
+      const portRaw = getStr(flags, "port");
+      const port = portRaw !== undefined ? Number(portRaw) : 4321;
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new HotspotError({
+          code: "INVALID_PORT",
+          message: `非法端口号: ${portRaw}`,
+          recovery: "user",
+          fix: "请使用 0–65535 之间的整数端口，例如 --port 4321。",
+        });
+      }
+
+      const handle = await startStandaloneUiServer({
+        host,
+        port,
+        dataHome,
+        secretsHome,
+      });
+
+      const lines = [
+        `🔥 Hotspot Studio Standalone Web UI is running`,
+        `   URL:       ${handle.url}`,
+        `   Data Home: ${handle.getDataHome()}`,
+        `   Press Ctrl+C to stop.`,
+      ];
+      process.stdout.write(lines.join("\n") + "\n");
+
+      if (flags.open) {
+        openInBrowser(handle.url);
+      }
+
+      await new Promise<void>((resolve) => {
+        let shuttingDown = false;
+        const onSignal = () => {
+          if (shuttingDown) return;
+          shuttingDown = true;
+          process.off("SIGINT", onSignal);
+          process.off("SIGTERM", onSignal);
+          void handle.close().finally(() => {
+            process.stdout.write("\nHotspot Studio Web UI stopped cleanly.\n");
+            resolve();
+          });
+        };
+        process.on("SIGINT", onSignal);
+        process.on("SIGTERM", onSignal);
+      });
+
+      return 0;
+    } catch (err) {
+      const formatted = formatError(err);
+      if (asJson) {
+        process.stdout.write(JSON.stringify(formatted, null, 2) + "\n");
+      } else {
+        process.stderr.write(`Error [${formatted.error.code}]: ${formatted.error.message}\nFix: ${formatted.error.fix}\n`);
+      }
+      return 1;
+    }
+  }
+
   let studio: HotspotStudio | null = null;
   try {
     studio = new HotspotStudio({ dataHome, secretsHome });
-    const [group, action] = positionals;
 
     if (group === "overview") {
       printOutput(studio.getOverview(), asJson);

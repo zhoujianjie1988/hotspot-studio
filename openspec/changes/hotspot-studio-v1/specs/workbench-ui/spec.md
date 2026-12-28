@@ -25,8 +25,8 @@
 ---
 
 ### Requirement: 与专属「热点分析」Bot 完全独立闭环运行
-系统 MUST 仅与专属 **`热点分析`** Bot（`~/.orca/bots/bot-8`）及自身插件数据盘协同运作，严禁跨 Bot 依赖或静默读写 `外源管理`（`~/.orca/sources/`）、`研读助手`（Obsidian Vault）或宿主日常工作区代码。
+系统 MUST 仅与可选专属 **`热点分析`** Bot 及自身数据盘协同运作，严禁跨 Bot 依赖或静默读写其他 Bot 数据目录、个人笔记库（如 Obsidian Vault）或宿主日常工作区代码。
 
 #### Scenario: 独立运行期间零污染其他 Bot 与工作区
 - **WHEN** `热点分析` Bot 执行定时采集、两段式汇合报告生成与飞书推送全流程
-- **THEN** 所有写入操作 SHALL 严格限定在 `~/.hotspot-studio/data/` 与 `~/.hotspot-studio/secrets/` 内，`~/.orca/sources/`、Obsidian Vault 与全局 `~/.agents/skills/` 保持零改动。
+- **THEN** 所有写入操作 SHALL 严格限定在 `~/.hotspot-studio/data/` 与 `~/.hotspot-studio/secrets/` 内，其他 Bot 目录、个人笔记库与全局 `~/.agents/skills/` 保持零改动。

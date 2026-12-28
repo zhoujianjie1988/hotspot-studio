@@ -1,9 +1,35 @@
 {
   "name": "hotspot-studio",
   "version": "1.0.0",
-  "description": "Local-First 市场热点分析工作台：独立 Skill 管理模块、前端多版本分析方向、多任务多时间点汇合、零 API Key 两段式分析与飞书 Webhook 审核推送闭环。",
+  "description": "Local-first, zero-LLM-API-Key market hotspot radar & signal governance workbench (CLI, MCP Server, Agent Skill, Standalone Local Web UI & Orca Plugin).",
+  "license": "MIT",
+  "author": "zhoujianjie1988",
+  "homepage": "https://github.com/zhoujianjie1988/hotspot-studio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhoujianjie1988/hotspot-studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zhoujianjie1988/hotspot-studio/issues"
+  },
+  "keywords": [
+    "hotspot-studio",
+    "market-intelligence",
+    "hotspot-radar",
+    "mcp",
+    "mcp-server",
+    "agent-skill",
+    "local-first",
+    "zero-api-key",
+    "sqlite",
+    "rss",
+    "feishu",
+    "webhook",
+    "web-ui",
+    "orca-plugin",
+    "cli"
+  ],
   "type": "module",
-  "private": true,
   "engines": {
     "node": ">=22.0.0"
   },
@@ -18,7 +44,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:ui": "tsc -p ui/tsconfig.json --noEmit",
     "test": "node --no-warnings --import tsx --test test/*.test.ts",
-    "cli": "node --no-warnings dist/cli/index.js"
+    "cli": "node --no-warnings dist/cli/index.js",
+    "ui": "node --no-warnings dist/cli/index.js ui"
   },
   "dependencies": {
     "yaml": "^2.7.0",

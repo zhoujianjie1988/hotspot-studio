@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   dispatchBot,
   getBotStatus,
+  getRuntimeMode,
+  hasLiveBackend,
   isOrcaHost,
   loadHostUiState,
   rpc,
@@ -183,7 +185,11 @@ export function App() {
   const [busyActions, setBusyActions] = useState<Record<string, boolean>>({});
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
-  const [botStatus, setBotStatus] = useState<{ ready: boolean; botName: string } | null>(null);
+  const [botStatus, setBotStatus] = useState<{
+    ready: boolean;
+    botName: string;
+    reason?: string | null;
+  } | null>(null);
   const [directions, setDirections] = useState<DirectionItem[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -453,7 +459,7 @@ export function App() {
   }, [tab]);
 
   const refreshBotStatus = useCallback(async (force = false) => {
-    if (!isOrcaHost()) return;
+    if (!hasLiveBackend()) return;
     const token = botGateRef.current.next();
     try {
       const bot = await getBotStatus(force);
@@ -467,7 +473,7 @@ export function App() {
 
   const executeSnapshotRefresh = useCallback(
     async (seq: number) => {
-      if (!isOrcaHost()) return;
+      if (!hasLiveBackend()) return;
       setLoading(true);
       try {
         const results = await Promise.allSettled([
@@ -766,7 +772,7 @@ export function App() {
 
   // Load signals ONLY when selected report ID / run_id changes — NOT on every refreshAll!
   useEffect(() => {
-    if (!selectedReportRunId || !isOrcaHost()) {
+    if (!selectedReportRunId || !hasLiveBackend()) {
       signalsGateRef.current.invalidate();
       setReportSignals([]);
       return;
@@ -824,7 +830,7 @@ export function App() {
   );
 
   const loadDirectionVersions = useCallback(async (directionId: string) => {
-    if (!directionId || !isOrcaHost()) {
+    if (!directionId || !hasLiveBackend()) {
       versionsGateRef.current.invalidate();
       setDirVersions([]);
       return;
@@ -846,7 +852,7 @@ export function App() {
 
   // Re-load version history if editDirId was restored from persistence on Tab 2
   useEffect(() => {
-    if (tab === "directions" && editDirId && dirVersions.length === 0 && isOrcaHost()) {
+    if (tab === "directions" && editDirId && dirVersions.length === 0 && hasLiveBackend()) {
       void loadDirectionVersions(editDirId);
     }
   }, [tab, editDirId, dirVersions.length, loadDirectionVersions]);
@@ -991,14 +997,22 @@ export function App() {
   };
 
   const isBusy = (key: string) => Boolean(busyActions[key]);
+  const runtimeMode = getRuntimeMode();
 
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
           <span>🔥 Hotspot Studio</span>
-          <span className={`badge ${botStatus?.ready ? "ok" : "warn"}`}>
-            {botStatus?.ready ? `Bot「${botStatus.botName}」在线` : "独立工作台"}
+          <span
+            className={`badge ${botStatus?.ready || runtimeMode === "standalone" ? "ok" : "warn"}`}
+            title={botStatus?.reason ?? undefined}
+          >
+            {botStatus?.ready
+              ? `Bot「${botStatus.botName}」在线`
+              : runtimeMode === "standalone"
+                ? "本地 Web UI"
+                : "独立工作台"}
           </span>
         </div>
         <nav className="tabs" role="tablist" aria-label="热点工作台导航">
@@ -1026,11 +1040,11 @@ export function App() {
       </header>
 
       <main className="main-area">
-        {!isOrcaHost() && (
+        {runtimeMode === "offline" && (
           <div className="card">
             <div className="card-title">离线静态预览模式</div>
             <div className="muted">
-              当前未挂载 Orca 桌面 Worker 桥接；在 Orca 中打开「热点工作台」面板即可连接本地 SQLite WAL 数据盘与「热点分析」Bot。
+              当前未连接后端服务；运行 <code>hotspot-studio ui</code> 启动独立本地 Web UI，或在 Orca 中打开「热点工作台」面板连接本地 SQLite WAL 数据盘。
             </div>
           </div>
         )}
@@ -1919,7 +1933,7 @@ export function App() {
                           setNewSkillBinary(e.target.value);
                           setSkillDirty(true);
                         }}
-                        placeholder="/Users/.../.local/bin/..."
+                        placeholder="~/.local/bin/..."
                       />
                     </div>
                     <button

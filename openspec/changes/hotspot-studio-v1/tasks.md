@@ -46,9 +46,9 @@
   - 实现零外链、带 `<details>` 折叠兜底的 `render_visual_card` 卡片渲染；完成 `orca-plugin.json`、`plugin.json`、`.mcp.json`、`dist/orca/worker.js`（含状态栏汇总、面板注册、Orca Automation 定时同步），并软链挂载至 `~/.gemini/config/plugins/hotspot-studio`。
   - **验证**：`npm test -- test/visual-card.test.mjs` 断言卡片离线可渲染且无明文密钥；校验插件清单结构完整且无路径越界。
 
-- [x] **T10. 专属「热点分析」Bot（`~/.orca/bots/bot-8`）正式装载与薄 Skill 落地**
-  - 将审核通过的 `bot/SOUL.md` 写入 `~/.orca/bots/bot-8/SOUL.md`，落地插件薄 `skills/hotspot-studio-workflow/SKILL.md` 与 `rules/AGENTS.md`，验证与 `外源管理`、`研读助手`、全局 `~/.agents/skills/` 100% 物理隔离。
-  - **验证**：`orca bot list` 正确显示 `bot:热点分析` 定位；验证 `~/.orca/sources/`、Obsidian Vault 与全局 skills 零改动。
+- [x] **T10. 专属「热点分析」Bot 正式装载与薄 Skill 落地**
+  - 将审核通过的 `bot/SOUL.md` 装载至专属 Bot 目录，落地插件薄 `skills/hotspot-studio-workflow/SKILL.md` 与 `rules/AGENTS.md`，验证与其他 Bot、个人笔记库、全局 `~/.agents/skills/` 100% 物理隔离。
+  - **验证**：`orca bot list` 正确显示 `bot:热点分析` 定位；验证其他 Bot 目录、个人笔记库与全局 skills 零改动。
 
 ---
 

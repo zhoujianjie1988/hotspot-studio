@@ -10,7 +10,7 @@
 
 ## 2. 核心设计选择（独立闭环 & 零额外 API Key）
 
-- **完全独立解耦**：独立代码仓 `~/orca/projects/hotspot-studio`、独立数据盘 `~/.hotspot-studio/data/`、独立密钥目录 `~/.hotspot-studio/secrets/`（`0600`）、独立专属 Bot **`热点分析`**（`~/.orca/bots/bot-8`）。**不依赖、不跨调用 `外源管理` 或 `研读助手`**。
+- **完全独立解耦**：独立代码仓、独立数据盘 `~/.hotspot-studio/data/`、独立密钥目录 `~/.hotspot-studio/secrets/`（`0600`）、可选专属 Bot **`热点分析`**。**不依赖、不跨调用其他 Bot 或外部知识库**。
 - **确定性内核 + 宿主 Bot 零 Key 两段式推理（`Prepare + Commit`）**：采集、标准化信封、指纹去重、跨源同频打分、上期变化对比（`🆕新冒头 / 🔥升温 / 📉退潮`）、Webhook 签名与防重推由确定性 TypeScript/SQLite 内核完成；深度汇合整理与报告撰写由 **`热点分析`** Bot 自身模型通过 `prepare_run_context` → `commit_report` 零额外 API Key 完成，强校验 `valid_signal_ids` 防编造。
 - **分批上架策略**：Phase 1 先将「Skill 管理模块 + 统一信封协议」做透并自带首批最稳 3 源（内置免登录 RSS/热榜、`deepxiv`、`last30days-skill-cn`）+ 吸收 `hot-spot` 精华作为内置「选题/口播」报告模板；Phase 2 通过已建好的 Skill 管理模块热插拔接入 `Horizon`、`Agent-Reach` 作为真实扩展验收。
 
@@ -30,5 +30,5 @@
 ## 4. 显式 Non-Goals（首期坚决不做）
 - ❌ 不内置通用反爬破解或 Playwright 模拟刷屏爬虫；
 - ❌ 不在插件进程内直连第三方付费 LLM API（不引入额外 API Key 账单）；
-- ❌ 不自动跨 Bot 修改 `外源管理` 或直接写入 Obsidian Vault（仅提供一键复制/导出 Markdown）；
+- ❌ 不自动跨 Bot 修改其他 Bot 目录或直接写入外部笔记库（仅提供一键复制/导出 Markdown）；
 - ❌ 不做多租户云端账号体系或对外公网 SaaS 托管（坚持 Local-First 个人工作台）。

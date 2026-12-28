@@ -6,8 +6,8 @@ project:
   spec_version: v1.0-studio-plugin-spec
   runtime_data_home: "~/.hotspot-studio/data/ (override via HOTSPOT_STUDIO_DATA_HOME)"
   secrets_home: "~/.hotspot-studio/secrets/ (0600 isolated, never in Git or exports)"
-  companion_bot: "热点分析 (antigravity, ~/.orca/bots/bot-8)"
-  compliance_mode: personal_private_self_use
+  companion_bot: "热点分析 (optional Orca companion bot)"
+  compliance_mode: local_first_open_source
 
 contracts:
   alignment_date: "2026-12-28"
@@ -20,8 +20,8 @@ contracts:
     - "EXP-003 (极简四 Tab 桌面工作台 + 手机端离线卡片 + 确定性护栏)"
 
 context: |
-  hotspot-studio：面向个人自用的完全独立闭环「市场热点分析 Studio 插件 + 专属 Bot（热点分析）」。
-  不依赖、不耦合「外源管理」或「研读助手」Bot，独立仓库、独立数据盘、独立运行。
+  hotspot-studio：完全独立闭环的 Local-First 市场热点分析工作台（CLI + MCP Server + Agent Skill + 独立本地 Web UI + Orca 插件）。
+  不依赖、不耦合其他外部 Bot 或个人工作区，独立仓库、独立数据盘、独立运行。
   核心定位：通过「独立 Skill 管理模块（输入端）+ 前端可视多版本分析方向 + 多任务多时间点调度 + 确定性汇合去重/跨源同频/上期对比 + 宿主 Bot 零 API Key 两段式分析（Prepare + Commit）+ 飞书/通用 Webhook 推送与审核门禁（输出端）」构成高信号、可回滚、防刷屏的市场热点汇报闭环。
   技术栈对标 trace-to-artifact-studio：Node >= 22 纯 TypeScript 单进程内核 + Node 22 内置 node:sqlite（WAL 模式，多智能体无锁并发读）+ 标准 CLI + 分级 MCP Server（--mode=readonly|agent|app）+ Orca Manifest v2 trusted-worker 常驻四 Tab HTML 工作台（React 19 单文件产物）+ 手机端 render_visual_card 离线卡片。
   数据与安全红线：
