@@ -1,0 +1,6 @@
+{
+  "name": "hotspot-studio",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "description": "Local-First 市场热点分析工作台（四 Tab 桌面工作台、独立 Skill 管理模块、多版本分析方向、多任务多时间点汇合、零 Key 两段式分析与飞书 Webhook 审核推送）。"
+}

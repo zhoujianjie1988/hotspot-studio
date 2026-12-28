@@ -13,7 +13,10 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "build:ui": "vite build --config ui/vite.config.ts",
+    "build:all": "npm run build && npm run build:ui",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:ui": "tsc -p ui/tsconfig.json --noEmit",
     "test": "node --no-warnings --import tsx --test test/*.test.ts",
     "cli": "node --no-warnings dist/cli/index.js"
   },
@@ -23,7 +26,14 @@
   },
   "devDependencies": {
     "@types/node": "^22.13.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsx": "^4.19.3",
-    "typescript": "^5.8.2"
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vite-plugin-singlefile": "^2.3.4"
   }
 }

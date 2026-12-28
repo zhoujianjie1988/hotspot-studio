@@ -13,6 +13,12 @@ export interface McpToolDef {
 
 const ALL_TOOLS: McpToolDef[] = [
   {
+    name: "open_hotspot_studio",
+    description: "打开 Hotspot Studio 桌面四 Tab 热点工作台面板并返回当前总览快照",
+    modes: ["readonly", "agent", "app"],
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "studio_get_overview",
     description: "获取 Hotspot Studio 总览 KPI（方向数、上游 Skill 数、推送通道、待审核与最近报告）",
     modes: ["readonly", "agent", "app"],
@@ -79,6 +85,69 @@ const ALL_TOOLS: McpToolDef[] = [
         direction_id: { type: "string" },
         target_version: { type: "integer" },
       },
+    },
+  },
+  {
+    name: "app_direction_clone",
+    description: "克隆现有分析方向为一个全新独立方向",
+    modes: ["app"],
+    inputSchema: {
+      type: "object",
+      required: ["direction_id", "new_name"],
+      properties: {
+        direction_id: { type: "string" },
+        new_name: { type: "string" },
+        new_slug: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "app_skill_toggle",
+    description: "启停指定上游 Skill",
+    modes: ["app"],
+    inputSchema: {
+      type: "object",
+      required: ["slug", "enabled"],
+      properties: { slug: { type: "string" }, enabled: { type: "boolean" } },
+    },
+  },
+  {
+    name: "app_channel_delete",
+    description: "删除指定推送通道及其 0600 密钥",
+    modes: ["app"],
+    inputSchema: {
+      type: "object",
+      required: ["channel_id"],
+      properties: { channel_id: { type: "string" } },
+    },
+  },
+  {
+    name: "app_report_export",
+    description: "将报告单向导出为 Markdown 文件到独立 exports 目录",
+    modes: ["agent", "app"],
+    inputSchema: {
+      type: "object",
+      required: ["report_id"],
+      properties: { report_id: { type: "string" } },
+    },
+  },
+  {
+    name: "app_run_list",
+    description: "查看最近运行批次（含各上游 Skill 成功/超时/条数状态）",
+    modes: ["readonly", "agent", "app"],
+    inputSchema: {
+      type: "object",
+      properties: { task_id: { type: "string" }, limit: { type: "integer" } },
+    },
+  },
+  {
+    name: "app_run_signals",
+    description: "查看指定运行批次的归一化信号与同频聚类证据",
+    modes: ["readonly", "agent", "app"],
+    inputSchema: {
+      type: "object",
+      required: ["run_id"],
+      properties: { run_id: { type: "string" } },
     },
   },
   {
@@ -333,6 +402,12 @@ export class HotspotMcpServer {
     }
 
     switch (name) {
+      case "open_hotspot_studio":
+        return {
+          panel_id: "hotspot-studio:workbench",
+          title: "热点工作台",
+          overview: this.studio.getOverview(),
+        };
       case "studio_get_overview":
         return this.studio.getOverview();
       case "direction_list":
@@ -359,6 +434,25 @@ export class HotspotMcpServer {
           String(args.direction_id),
           Number(args.target_version)
         );
+      case "app_direction_clone":
+        return this.studio.directions.clone(
+          String(args.direction_id),
+          String(args.new_name),
+          args.new_slug as string | undefined
+        );
+      case "app_skill_toggle":
+        return this.studio.skills.setEnabled(String(args.slug), Boolean(args.enabled));
+      case "app_channel_delete":
+        return { deleted: this.studio.delivery.deleteChannel(String(args.channel_id)) };
+      case "app_report_export":
+        return this.studio.taskRuns.exportReportMarkdown(String(args.report_id));
+      case "app_run_list":
+        return this.studio.taskRuns.listRuns(
+          args.task_id as string | undefined,
+          args.limit ? Number(args.limit) : 30
+        );
+      case "app_run_signals":
+        return this.studio.taskRuns.getSignalsForRun(String(args.run_id));
       case "skill_list":
         return this.studio.skills.list(Boolean(args.only_enabled));
       case "skill_register":

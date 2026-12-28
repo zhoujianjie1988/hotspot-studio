@@ -1,0 +1,84 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "hotspot-studio",
+  "name": "Hotspot Studio",
+  "version": "1.0.0",
+  "description": "Local-First 市场热点分析工作台：独立 Skill 管理模块、多版本分析方向、多任务多时间点汇合、零 Key 两段式分析、飞书 Webhook 审核推送与「热点分析」Bot 独立闭环。",
+  "icon": "assets/icon.png",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "main": "dist/orca/worker.js",
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "notifications:show" },
+    { "kind": "settings:own" },
+    { "kind": "storage:own" },
+    { "kind": "automation:read" },
+    { "kind": "automation:write" }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "workbench",
+        "title": "热点工作台",
+        "icon": "activity",
+        "entry": "ui/dist/index.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "hotspot-summary",
+        "text": "热点: --",
+        "icon": "activity",
+        "tone": "neutral",
+        "tooltip": "点击刷新 Hotspot Studio 热点任务与推送状态",
+        "command": "hotspotStudio.refresh"
+      }
+    ],
+    "commands": [
+      {
+        "id": "hotspotStudio.refresh",
+        "title": "Hotspot Studio: 刷新统计"
+      }
+    ],
+    "settings": [
+      {
+        "key": "dataHome",
+        "title": "数据目录",
+        "description": "留空时默认使用 ~/.hotspot-studio/data（SQLite WAL 独立数据盘）。",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "botName",
+        "title": "专属 Bot 名称",
+        "description": "负责两段式零 Key 汇合报告与上游 Skill 调度的专属 Bot 名称，默认「热点分析」。",
+        "type": "string",
+        "default": "热点分析"
+      },
+      {
+        "key": "defaultAgent",
+        "title": "定时任务默认 Agent",
+        "description": "将汇报任务同步至 Orca 定时调度时使用的 Agent。",
+        "type": "string",
+        "default": "antigravity",
+        "enum": ["antigravity", "codex", "claude"],
+        "enumLabels": ["Antigravity", "Codex", "Claude Code"]
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "hotspot_studio",
+        "command": "node",
+        "args": [
+          "bin/hotspot-studio-mcp.mjs",
+          "--mode=agent"
+        ]
+      }
+    ]
+  }
+}

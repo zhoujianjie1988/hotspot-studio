@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "hotspot_studio": {
+      "command": "node",
+      "args": [
+        "bin/hotspot-studio-mcp.mjs",
+        "--mode=agent"
+      ]
+    }
+  }
+}
