@@ -165,7 +165,7 @@ function cronToRRule(cronExpr: string): string {
   return `FREQ=DAILY;BYHOUR=${h};BYMINUTE=${m}`;
 }
 
-export function activate(orca: OrcaWorkerApi): void {
+export default function activate(orca: OrcaWorkerApi): void {
   activeDisposables.push(
     orca.commands.register("hotspotStudio.refresh", async () => {
       const s = await readSettings(orca);
@@ -323,4 +323,5 @@ export function deactivate(): void {
   }
 }
 
+export { activate };
 export const WORKER_PLUGIN_ROOT = path.resolve(import.meta.dirname, "..", "..");
