@@ -1,12 +1,37 @@
 import { z } from "zod";
 
-export const TemplateIdSchema = z.enum([
+export const BUILTIN_TEMPLATE_IDS = [
   "brief_3min",
   "deep_weekly",
   "hotspot_script",
   "comparison_matrix",
-]);
-export type TemplateId = z.infer<typeof TemplateIdSchema>;
+] as const;
+
+export const TemplateIdSchema = z.string().min(1).max(64).default("brief_3min");
+export type TemplateId = string;
+
+export const OutputToneSchema = z.enum(["plain", "executive", "spoken"]).default("plain");
+export type OutputTone = z.infer<typeof OutputToneSchema>;
+
+export const OutputDensitySchema = z.enum(["compact", "standard", "deep"]).default("standard");
+export type OutputDensity = z.infer<typeof OutputDensitySchema>;
+
+export const DEFAULT_OUTPUT_STYLE = {
+  tone: "plain" as OutputTone,
+  density: "standard" as OutputDensity,
+  required_blocks: ["发生了什么", "有什么影响", "参考来源收底"],
+  custom_instructions: "",
+};
+
+export const OutputStyleSchema = z.object({
+  tone: OutputToneSchema,
+  density: OutputDensitySchema,
+  required_blocks: z
+    .array(z.string().min(1))
+    .default(["发生了什么", "有什么影响", "参考来源收底"]),
+  custom_instructions: z.string().default(""),
+});
+export type OutputStyleConfig = z.infer<typeof OutputStyleSchema>;
 
 export const DirectionConfigSchema = z.object({
   domain: z.string().min(1).default("general"),
@@ -22,6 +47,8 @@ export const DirectionConfigSchema = z.object({
     .default({ relevance_weight: 4, resonance_weight: 3.5, freshness_weight: 2.5 }),
   max_items_per_topic: z.number().int().min(1).max(20).default(3),
   default_template: TemplateIdSchema.default("brief_3min"),
+  analysis_focus: z.string().default(""),
+  output_style: OutputStyleSchema.default(DEFAULT_OUTPUT_STYLE),
   rss_feeds: z
     .array(
       z.object({

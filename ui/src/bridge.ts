@@ -9,6 +9,12 @@ type DisposableLike = { dispose(): void } | (() => void) | void;
 
 export type RuntimeMode = "orca" | "standalone" | "offline";
 
+interface OrcaEditorDocument {
+  version: number;
+  readOnly: boolean;
+  content: { kind: "text"; text: string } | { kind: "bytes"; bytes: ArrayBuffer };
+}
+
 interface OrcaFrameApi {
   theme?: string | { colorScheme?: "light" | "dark" };
   on?: (event: string, cb: (payload: unknown) => void) => DisposableLike;
@@ -20,6 +26,13 @@ interface OrcaFrameApi {
     get: (key: string) => Promise<unknown>;
     set: (key: string, value: unknown) => Promise<void>;
     delete?: (key: string) => Promise<void>;
+  };
+  shell?: {
+    openExternal: (url: string) => Promise<{ opened: boolean; reason?: string }>;
+  };
+  document?: {
+    get: () => Promise<OrcaEditorDocument>;
+    onDidChange: (cb: (doc: OrcaEditorDocument) => void) => DisposableLike;
   };
 }
 
@@ -203,6 +216,72 @@ export async function syncTaskAutomation(
     };
   }
   return { ok: false, message: "请在 Orca 桌面工作台中同步定时调度。" };
+}
+
+export async function openReportEditor(reportId: string): Promise<{
+  ok: boolean;
+  mode: "custom-editor" | "editor" | "fallback" | "standalone" | "skipped" | "none";
+  message: string;
+  filePath?: string;
+}> {
+  const orca = getOrca();
+  if (orca?.plugin?.request) {
+    return (await orca.plugin.request("studio.openReportEditor", {
+      report_id: reportId,
+    })) as {
+      ok: boolean;
+      mode: "custom-editor" | "editor" | "fallback" | "standalone" | "skipped" | "none";
+      message: string;
+      filePath?: string;
+    };
+  }
+  return {
+    ok: false,
+    mode: "standalone",
+    message: "使用内置宽屏阅读抽屉打开报告。",
+  };
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  const orca = getOrca();
+  if (orca?.shell?.openExternal) {
+    try {
+      await orca.shell.openExternal(url);
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+export function subscribeEditorDocument(cb: (text: string) => void): () => void {
+  const docApi = getOrca()?.document;
+  if (!docApi) return () => {};
+  const extract = (doc: OrcaEditorDocument | null | undefined) => {
+    if (doc?.content?.kind === "text") {
+      cb(doc.content.text);
+    }
+  };
+  let disposed = false;
+  void docApi
+    .get()
+    .then((doc) => {
+      if (!disposed) extract(doc);
+    })
+    .catch(() => {
+      // ignore
+    });
+  const disp = docApi.onDidChange((doc) => {
+    if (!disposed) extract(doc);
+  });
+  const cleanup = toCleanup(disp);
+  return () => {
+    disposed = true;
+    cleanup();
+  };
 }
 
 function getEventSourceCtor(): EventSourceCtorLike | null {

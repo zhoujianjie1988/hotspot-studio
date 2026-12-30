@@ -14,7 +14,13 @@ Hotspot Studio 采用 **One Core, Multi-Surface（一核多面）** 架构：以
 - **MCP Server（`hotspot-studio-mcp`）** — 分级权限（`--mode=readonly|agent|app`）标准 stdio MCP 服务，原生接入 Claude Code、Cursor、Codex、Antigravity 等任意 MCP 客户端。
 - **Agent Skill（`skills/hotspot-studio-workflow/SKILL.md`）** — 规范化智能体工作流说明，指导模型零 Key 执行 `Prepare + Commit` 两段式报告编译。
 - **独立本地 Web UI（`hotspot-studio ui`）** — 零新增运行时依赖的本地 HTTP + SSE 服务，在任意浏览器打开四 Tab React 19 工作台（默认 `http://127.0.0.1:4321`）。
-- **Orca 桌面插件（`orca-plugin.json`）** — 符合 Orca Manifest v2 `trusted-worker` 规范，提供常驻四 Tab 面板、状态栏统计、专属 Bot 派发与原生定时调度同步。
+- **Orca 桌面插件（`orca-plugin.json`）** — 符合 Orca Manifest v2 `trusted-worker` 规范，提供常驻四 Tab 面板、专属中间宽屏 Markdown 报告审阅器（`.hsreport.md`）、状态栏统计、专属 Bot 派发与原生定时调度同步。
+
+### v1.1.0 升级亮点
+- **专属中间宽屏 Markdown 报告审阅器**：新增 `.hsreport.md` 隔离审阅器，离线集成 `marked` + `DOMPurify` 完整 GFM 渲染、修复深色高对比链接配色、顶部独立可折叠「信源覆盖」状态条、底部核验信号证据与直存 SQLite 的人工批注 `USER_NOTES`；通过 `.git/info/exclude` 轻桥接原位打开，**不切项目、不切会话、不污染 Git**。
+- **汇报中心双视图与批量选渠道推送**：支持 **精简（默认）/ 详细** 视图切换，卡片多选批量推送/审核/导出；统一渠道选择确认弹窗实时读取运维配置，支持重发（`force_resend`）与手动忽略静默/门槛。
+- **人类可读写作规范与硬门禁**：`prepare_run_context` 下发 `editorial_rules`（大白话、一卡一事、来源收底），`commit_report` 强制拦截正文中的 `sig_xxx`、内部代号与速览运维刷屏。
+- **方向 / 模板 / 任务单一职责重构**：方向管「主题/信源/分析口径」（多版本 Diff/回滚），模板管「语言风格/篇幅密度/必含结构块/Markdown 骨架」（内置预览 + 自定义模板 CRUD），任务支持**多选方向 + 单选模板（即时预览）+ Cron 快捷预设 + 启停/删除**。
 
 ---
 

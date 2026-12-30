@@ -14,7 +14,13 @@ Hotspot Studio is built around a single **One Core, Multi-Surface** architecture
 - **MCP Server (`hotspot-studio-mcp`)** — tiered `--mode=readonly|agent|app` stdio server for Claude Code, Cursor, Codex, Antigravity, or any MCP client.
 - **Agent Skill (`skills/hotspot-studio-workflow/SKILL.md`)** — standardized workflow instructions for AI agents to run zero-key `Prepare + Commit` report compilation.
 - **Standalone Local Web UI (`hotspot-studio ui`)** — zero-extra-dependency local HTTP + SSE server serving the 4-tab React 19 workbench in any browser (`http://127.0.0.1:4321`).
-- **Orca Desktop Plugin (`orca-plugin.json`)** — Manifest v2 `trusted-worker` integration with persistent 4-tab panel, status bar summary, companion bot dispatch, and automation sync.
+- **Orca Desktop Plugin (`orca-plugin.json`)** — Manifest v2 `trusted-worker` integration with persistent 4-tab panel, dedicated wide-screen Markdown report viewer (`.hsreport.md`), status bar summary, companion bot dispatch, and automation sync.
+
+### What's New in v1.1.0
+- **Wide-Screen Markdown Report Viewer**: Dedicated Orca custom editor (`report-viewer`, `.hsreport.md`) with offline GFM rendering (`marked` + `DOMPurify`), high-contrast dark/light link typography, collapsible source-health coverage bar, evidence drawer, and inline `USER_NOTES` editing — stays in your focused workspace (via `.git/info/exclude`) without switching projects or chats.
+- **Card-First Reports Hub & Batch Channel Push**: Switch between **Compact** (default) and **Detailed** card views, select multiple reports, and push through a unified channel-picker modal with explicit delivery history, force-resend, and manual quiet-hours/threshold override.
+- **Human-First Readability Gate**: `prepare_run_context` ships `editorial_rules` (`v2-human-first`), and `commit_report` enforces a self-healing readability gate blocking leaked `sig_xxx` IDs, raw slug/delta tags, and crawler diagnostics inside summaries.
+- **Single-Responsibility Directions, Custom Templates & Multi-Direction Tasks**: Directions manage scope/sources/analysis focus (versioned), Templates manage output form (tone, density, required blocks, Markdown skeleton, built-in + custom CRUD), and Tasks assemble multiple directions + one template with Cron presets, toggle, and delete.
 
 ---
 

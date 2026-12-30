@@ -1,6 +1,6 @@
 {
   "name": "hotspot-studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local-first, zero-LLM-API-Key market hotspot radar & signal governance workbench (CLI, MCP Server, Agent Skill, Standalone Local Web UI & Orca Plugin).",
   "license": "MIT",
   "author": "zhoujianjie1988",
@@ -39,7 +39,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "build:ui": "vite build --config ui/vite.config.ts",
+    "build:ui": "vite build --config ui/vite.config.ts && vite build --config ui/vite.editor.config.ts",
     "build:all": "npm run build && npm run build:ui",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:ui": "tsc -p ui/tsconfig.json --noEmit",
@@ -52,10 +52,13 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@types/dompurify": "^3.0.5",
     "@types/node": "^22.13.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsx": "^4.19.3",

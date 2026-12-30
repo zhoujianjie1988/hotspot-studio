@@ -410,7 +410,7 @@ test("Stability-5: Orca worker avoids read-only statusBar storms, handles re-act
     // Calling activate twice must cleanly dispose the first set of handlers (zero leaks)
     activate(mockOrca);
     activate(mockOrca);
-    assert.equal(disposedCount, 5, "Re-activation must dispose all 5 previous disposables");
+    assert.equal(disposedCount, 6, "Re-activation must dispose all 6 previous disposables");
 
     // Wait for initial status bar sync
     await delay(40);

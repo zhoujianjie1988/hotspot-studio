@@ -1,4 +1,4 @@
-# Hotspot Studio Agent Rules (v1.0.0)
+# Hotspot Studio Agent Rules (v1.1.0)
 
 1. **完全独立闭环**：本插件仅与专属 **`热点分析`** Bot 与独立数据盘 `~/.hotspot-studio/data/` 协同运作；严禁越权读写其他 Bot 数据目录、个人笔记库（如 Obsidian Vault）或全局 `~/.agents/skills/`。
 2. **两段式零 Key 编译（`Prepare + Commit`）**：由 **`热点分析`** Bot 充当推理大脑，先调用 `prepare_run_context(run_id)` 获取锁定方向版本、热点簇与合法 `valid_signal_ids` 白名单，再调用 `commit_report` 强校验落盘；严禁编造信号 ID 或覆写 `user_notes` 人工批注区。

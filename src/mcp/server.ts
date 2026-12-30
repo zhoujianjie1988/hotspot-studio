@@ -102,6 +102,42 @@ const ALL_TOOLS: McpToolDef[] = [
     },
   },
   {
+    name: "template_list",
+    description: "列出所有内置及自定义输出模板（含章节结构、写作要求与 Markdown 骨架）",
+    modes: ["readonly", "agent", "app"],
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "app_template_save",
+    description: "新建或更新自定义输出模板（含语言风格、篇幅密度、必含结构块、章节结构、写作指引与 Markdown 骨架）",
+    modes: ["agent", "app"],
+    inputSchema: {
+      type: "object",
+      required: ["name"],
+      properties: {
+        id: { type: "string" },
+        name: { type: "string" },
+        description: { type: "string" },
+        tone: { type: "string", enum: ["plain", "executive", "spoken"] },
+        density: { type: "string", enum: ["compact", "standard", "deep"] },
+        required_blocks: { type: "array", items: { type: "string" } },
+        sections: { type: "array", items: { type: "string" } },
+        guidance: { type: "string" },
+        markdown_skeleton: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "app_template_delete",
+    description: "删除指定的自定义输出模板（内置模板不可删除）",
+    modes: ["app"],
+    inputSchema: {
+      type: "object",
+      required: ["template_id"],
+      properties: { template_id: { type: "string" } },
+    },
+  },
+  {
     name: "app_skill_toggle",
     description: "启停指定上游 Skill",
     modes: ["app"],
@@ -138,6 +174,16 @@ const ALL_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: "object",
       properties: { task_id: { type: "string" }, limit: { type: "integer" } },
+    },
+  },
+  {
+    name: "app_run_get",
+    description: "查看单个运行批次的详情与信源健康状态",
+    modes: ["readonly", "agent", "app"],
+    inputSchema: {
+      type: "object",
+      required: ["run_id"],
+      properties: { run_id: { type: "string" } },
     },
   },
   {
@@ -197,7 +243,7 @@ const ALL_TOOLS: McpToolDef[] = [
   },
   {
     name: "app_task_save",
-    description: "创建或更新汇报任务（绑定方向版本、时间点、模板、通道与直推/审核后推门禁）",
+    description: "创建或更新汇报任务（绑定一个或多个方向版本、时间点、模板、通道与直推/审核后推门禁）",
     modes: ["agent", "app"],
     inputSchema: {
       type: "object",
@@ -216,6 +262,29 @@ const ALL_TOOLS: McpToolDef[] = [
         allow_quiet_override_score: { type: ["number", "null"] },
         enabled: { type: "boolean" },
       },
+    },
+  },
+  {
+    name: "app_task_toggle",
+    description: "启用或停用指定汇报任务",
+    modes: ["app"],
+    inputSchema: {
+      type: "object",
+      required: ["task_id", "enabled"],
+      properties: {
+        task_id: { type: "string" },
+        enabled: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "app_task_delete",
+    description: "删除指定汇报任务及其关联运行批次",
+    modes: ["app"],
+    inputSchema: {
+      type: "object",
+      required: ["task_id"],
+      properties: { task_id: { type: "string" } },
     },
   },
   {
@@ -356,7 +425,50 @@ const ALL_TOOLS: McpToolDef[] = [
         channel_ids: { type: "array", items: { type: "string" } },
         approve: { type: "boolean" },
         force_resend: { type: "boolean" },
+        ignore_quiet_and_threshold: { type: "boolean" },
       },
+    },
+  },
+  {
+    name: "delivery_batch_send",
+    description: "批量推送多篇报告到指定通道（按序节流发送，支持强制重发与手动忽略静默门槛）",
+    modes: ["agent", "app"],
+    inputSchema: {
+      type: "object",
+      required: ["report_ids", "channel_ids"],
+      properties: {
+        report_ids: { type: "array", items: { type: "string" } },
+        channel_ids: { type: "array", items: { type: "string" } },
+        approve: { type: "boolean" },
+        force_resend: { type: "boolean" },
+        ignore_quiet_and_threshold: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "report_set_review_status",
+    description: "更新报告的审核状态（如批量审核通过或驳回）",
+    modes: ["agent", "app"],
+    inputSchema: {
+      type: "object",
+      required: ["report_id", "review_status"],
+      properties: {
+        report_id: { type: "string" },
+        review_status: {
+          type: "string",
+          enum: ["not_required", "pending_review", "approved", "rejected"],
+        },
+      },
+    },
+  },
+  {
+    name: "app_report_export_hs",
+    description: "导出用于 Orca 专属审阅器的 .hsreport.md 文件",
+    modes: ["app"],
+    inputSchema: {
+      type: "object",
+      required: ["report_id"],
+      properties: { report_id: { type: "string" } },
     },
   },
   {
@@ -440,17 +552,39 @@ export class HotspotMcpServer {
           String(args.new_name),
           args.new_slug as string | undefined
         );
+      case "template_list":
+        return this.studio.templates.list();
+      case "app_template_save":
+        return this.studio.templates.save({
+          id: args.id as string | undefined,
+          name: String(args.name ?? ""),
+          description: args.description as string | undefined,
+          tone: args.tone as "plain" | "executive" | "spoken" | undefined,
+          density: args.density as "compact" | "standard" | "deep" | undefined,
+          required_blocks: Array.isArray(args.required_blocks)
+            ? (args.required_blocks as string[])
+            : undefined,
+          sections: Array.isArray(args.sections) ? (args.sections as string[]) : undefined,
+          guidance: args.guidance as string | undefined,
+          markdown_skeleton: args.markdown_skeleton as string | undefined,
+        });
+      case "app_template_delete":
+        return { deleted: this.studio.templates.delete(String(args.template_id)) };
       case "app_skill_toggle":
         return this.studio.skills.setEnabled(String(args.slug), Boolean(args.enabled));
       case "app_channel_delete":
         return { deleted: this.studio.delivery.deleteChannel(String(args.channel_id)) };
       case "app_report_export":
         return this.studio.taskRuns.exportReportMarkdown(String(args.report_id));
+      case "app_report_export_hs":
+        return this.studio.taskRuns.exportReportHsFile(String(args.report_id));
       case "app_run_list":
         return this.studio.taskRuns.listRuns(
           args.task_id as string | undefined,
           args.limit ? Number(args.limit) : 30
         );
+      case "app_run_get":
+        return this.studio.taskRuns.getRun(String(args.run_id));
       case "app_run_signals":
         return this.studio.taskRuns.getSignalsForRun(String(args.run_id));
       case "skill_list":
@@ -488,6 +622,10 @@ export class HotspotMcpServer {
           allow_quiet_override_score: args.allow_quiet_override_score as number | null | undefined,
           enabled: args.enabled as boolean | undefined,
         });
+      case "app_task_toggle":
+        return this.studio.taskRuns.setTaskEnabled(String(args.task_id), Boolean(args.enabled));
+      case "app_task_delete":
+        return { deleted: this.studio.taskRuns.deleteTask(String(args.task_id)) };
       case "task_trigger":
         return this.studio.taskRuns.triggerRun({
           taskIdOrName: String(args.task_id),
@@ -518,6 +656,11 @@ export class HotspotMcpServer {
           : this.studio.taskRuns.listReports(args.task_id as string | undefined);
       case "report_update_notes":
         return this.studio.taskRuns.updateUserNotes(String(args.report_id), String(args.notes));
+      case "report_set_review_status":
+        return this.studio.taskRuns.setReportReviewStatus(
+          String(args.report_id),
+          String(args.review_status) as "not_required" | "pending_review" | "approved" | "rejected"
+        );
       case "render_visual_card":
         return this.studio.renderVisualCard(String(args.report_id));
       case "app_channel_list":
@@ -540,6 +683,15 @@ export class HotspotMcpServer {
           channelIds: args.channel_ids as string[] | undefined,
           approved: args.approve !== false,
           forceResend: Boolean(args.force_resend),
+          ignoreQuietAndThreshold: Boolean(args.ignore_quiet_and_threshold),
+        });
+      case "delivery_batch_send":
+        return this.studio.delivery.batchDeliverReports({
+          reportIds: (args.report_ids as string[] | undefined) ?? [],
+          channelIds: (args.channel_ids as string[] | undefined) ?? [],
+          approved: args.approve !== false,
+          forceResend: Boolean(args.force_resend),
+          ignoreQuietAndThreshold: Boolean(args.ignore_quiet_and_threshold),
         });
       case "delivery_retry":
         return this.studio.delivery.retryDelivery(String(args.delivery_id));
@@ -574,7 +726,7 @@ export class HotspotMcpServer {
         result: {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "hotspot-studio", version: "1.0.0" },
+          serverInfo: { name: "hotspot-studio", version: "1.1.0" },
         },
       };
     }

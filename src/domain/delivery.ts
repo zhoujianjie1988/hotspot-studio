@@ -514,6 +514,7 @@ export class DeliveryService {
       fetchImpl?: WebhookFetchLike;
       retryDelayMs?: number;
       forceResend?: boolean;
+      ignoreQuietAndThreshold?: boolean;
     }
   ): Promise<{ blocked_by_review: boolean; deliveries: DeliveryRecord[] }> {
     const report = this.taskRuns.getReport(reportId);
@@ -576,10 +577,11 @@ export class DeliveryService {
 
       const deliveryId = `dlv_${crypto.randomBytes(6).toString("hex")}`;
 
-      // Check mute threshold
+      // Check mute threshold (skipped if manual push explicitly overrides guards)
       if (
-        report.item_count < task.min_item_count ||
-        report.top_score < task.min_score_threshold
+        !options?.ignoreQuietAndThreshold &&
+        (report.item_count < task.min_item_count ||
+          report.top_score < task.min_score_threshold)
       ) {
         this.db
           .prepare(
@@ -601,10 +603,11 @@ export class DeliveryService {
         continue;
       }
 
-      // Check quiet hours (unless high-score override triggers)
+      // Check quiet hours (unless high-score override or manual guard override triggers)
       const quietOverride =
-        task.allow_quiet_override_score !== null &&
-        report.top_score >= task.allow_quiet_override_score;
+        Boolean(options?.ignoreQuietAndThreshold) ||
+        (task.allow_quiet_override_score !== null &&
+          report.top_score >= task.allow_quiet_override_score);
       if (isInQuietHours(channel.quiet_hours, now) && !quietOverride) {
         this.db
           .prepare(
@@ -688,6 +691,92 @@ export class DeliveryService {
     }
 
     return { blocked_by_review: false, deliveries: results };
+  }
+
+  async batchDeliverReports(input: {
+    reportIds: string[];
+    channelIds: string[];
+    approved?: boolean;
+    forceResend?: boolean;
+    ignoreQuietAndThreshold?: boolean;
+    delayBetweenMs?: number;
+    now?: Date;
+    fetchImpl?: WebhookFetchLike;
+    retryDelayMs?: number;
+  }): Promise<{
+    total_reports: number;
+    sent_count: number;
+    skipped_count: number;
+    failed_count: number;
+    results: Array<{
+      report_id: string;
+      blocked_by_review: boolean;
+      deliveries: DeliveryRecord[];
+      error?: string;
+    }>;
+  }> {
+    const uniqueReportIds = Array.from(
+      new Set((input.reportIds ?? []).map((id) => id.trim()).filter(Boolean))
+    );
+    const uniqueChannelIds = Array.from(
+      new Set((input.channelIds ?? []).map((id) => id.trim()).filter(Boolean))
+    );
+    const delayMs = Math.max(0, input.delayBetweenMs ?? 120);
+
+    let sentCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+    const results: Array<{
+      report_id: string;
+      blocked_by_review: boolean;
+      deliveries: DeliveryRecord[];
+      error?: string;
+    }> = [];
+
+    for (let i = 0; i < uniqueReportIds.length; i++) {
+      const reportId = uniqueReportIds[i]!;
+      try {
+        const res = await this.deliverReport(reportId, {
+          channelIds: uniqueChannelIds,
+          approved: input.approved !== false,
+          forceResend: Boolean(input.forceResend),
+          ignoreQuietAndThreshold: Boolean(input.ignoreQuietAndThreshold),
+          now: input.now,
+          fetchImpl: input.fetchImpl,
+          retryDelayMs: input.retryDelayMs,
+        });
+        for (const d of res.deliveries) {
+          if (d.status === "sent") sentCount += 1;
+          else if (d.status === "failed") failedCount += 1;
+          else skippedCount += 1;
+        }
+        results.push({
+          report_id: reportId,
+          blocked_by_review: res.blocked_by_review,
+          deliveries: res.deliveries,
+        });
+      } catch (err) {
+        failedCount += 1;
+        results.push({
+          report_id: reportId,
+          blocked_by_review: false,
+          deliveries: [],
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      if (delayMs > 0 && i < uniqueReportIds.length - 1) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+
+    return {
+      total_reports: uniqueReportIds.length,
+      sent_count: sentCount,
+      skipped_count: skippedCount,
+      failed_count: failedCount,
+      results,
+    };
   }
 
   getDelivery(deliveryId: string): DeliveryRecord | null {

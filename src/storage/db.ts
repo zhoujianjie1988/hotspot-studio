@@ -56,13 +56,27 @@ CREATE TABLE IF NOT EXISTS channels (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS report_templates (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  tone TEXT NOT NULL DEFAULT 'plain',
+  density TEXT NOT NULL DEFAULT 'standard',
+  required_blocks_json TEXT NOT NULL DEFAULT '["发生了什么","有什么影响","参考来源收底"]',
+  sections_json TEXT NOT NULL DEFAULT '[]',
+  guidance TEXT NOT NULL DEFAULT '',
+  markdown_skeleton TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   direction_bindings_json TEXT NOT NULL,
   schedule_type TEXT NOT NULL DEFAULT 'manual' CHECK (schedule_type IN ('cron', 'manual')),
   cron_expr TEXT NOT NULL DEFAULT '',
-  template_id TEXT NOT NULL DEFAULT 'brief_3min' CHECK (template_id IN ('brief_3min', 'deep_weekly', 'hotspot_script', 'comparison_matrix')),
+  template_id TEXT NOT NULL DEFAULT 'brief_3min',
   channel_ids_json TEXT NOT NULL DEFAULT '[]',
   push_mode TEXT NOT NULL DEFAULT 'review_required' CHECK (push_mode IN ('auto', 'review_required')),
   min_score_threshold REAL NOT NULL DEFAULT 0,
@@ -147,6 +161,75 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_deliveries_sent_idempotent
   ON deliveries(idempotency_key) WHERE status = 'sent';
 `;
 
+function migrateTasksTemplateConstraint(db: DatabaseSync): void {
+  const row = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'`)
+    .get() as { sql?: string } | undefined;
+  const ddl = String(row?.sql ?? "");
+  if (!ddl.includes("CHECK (template_id IN")) {
+    return;
+  }
+
+  db.exec("PRAGMA foreign_keys = OFF;");
+  try {
+    runInTransaction(db, () => {
+      db.exec(`
+        CREATE TABLE tasks_migrated (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL UNIQUE,
+          direction_bindings_json TEXT NOT NULL,
+          schedule_type TEXT NOT NULL DEFAULT 'manual' CHECK (schedule_type IN ('cron', 'manual')),
+          cron_expr TEXT NOT NULL DEFAULT '',
+          template_id TEXT NOT NULL DEFAULT 'brief_3min',
+          channel_ids_json TEXT NOT NULL DEFAULT '[]',
+          push_mode TEXT NOT NULL DEFAULT 'review_required' CHECK (push_mode IN ('auto', 'review_required')),
+          min_score_threshold REAL NOT NULL DEFAULT 0,
+          min_item_count INTEGER NOT NULL DEFAULT 1,
+          allow_quiet_override_score REAL,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          orca_automation_id TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO tasks_migrated (
+          id, name, direction_bindings_json, schedule_type, cron_expr, template_id,
+          channel_ids_json, push_mode, min_score_threshold, min_item_count,
+          allow_quiet_override_score, enabled, orca_automation_id, created_at, updated_at
+        )
+        SELECT
+          id, name, direction_bindings_json, schedule_type, cron_expr, template_id,
+          channel_ids_json, push_mode, min_score_threshold, min_item_count,
+          allow_quiet_override_score, enabled, orca_automation_id, created_at, updated_at
+        FROM tasks;
+        DROP TABLE tasks;
+        ALTER TABLE tasks_migrated RENAME TO tasks;
+      `);
+    });
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON;");
+  }
+}
+
+function migrateReportTemplatesColumns(db: DatabaseSync): void {
+  const cols = db
+    .prepare(`PRAGMA table_info(report_templates)`)
+    .all() as Array<{ name?: string }>;
+  const existing = new Set(cols.map((c) => String(c.name ?? "")));
+  if (existing.size === 0) return;
+
+  if (!existing.has("tone")) {
+    db.exec(`ALTER TABLE report_templates ADD COLUMN tone TEXT NOT NULL DEFAULT 'plain';`);
+  }
+  if (!existing.has("density")) {
+    db.exec(`ALTER TABLE report_templates ADD COLUMN density TEXT NOT NULL DEFAULT 'standard';`);
+  }
+  if (!existing.has("required_blocks_json")) {
+    db.exec(
+      `ALTER TABLE report_templates ADD COLUMN required_blocks_json TEXT NOT NULL DEFAULT '["发生了什么","有什么影响","参考来源收底"]';`
+    );
+  }
+}
+
 export function openDatabase(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA journal_mode = WAL;");
@@ -154,6 +237,8 @@ export function openDatabase(dbPath: string): DatabaseSync {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA_SQL);
+  migrateTasksTemplateConstraint(db);
+  migrateReportTemplatesColumns(db);
   return db;
 }
 

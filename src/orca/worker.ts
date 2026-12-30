@@ -56,20 +56,29 @@ const MUTATING_TOOLS = new Set<string>([
   "direction_save",
   "app_direction_rollback",
   "app_direction_clone",
+  "app_template_save",
+  "app_template_delete",
   "skill_register",
   "app_skill_toggle",
   "app_skill_health_check",
   "app_task_save",
+  "app_task_toggle",
+  "app_task_delete",
   "task_trigger",
   "ingest_skill_output",
   "prepare_run_context",
   "commit_report",
   "report_update_notes",
+  "report_set_review_status",
   "app_channel_save",
   "app_channel_delete",
   "delivery_approve_and_send",
+  "delivery_batch_send",
   "delivery_retry",
 ]);
+
+const ORCA_PLUGIN_KEY = "local.hotspot-studio";
+const BRIDGE_DIR_NAME = ".hotspot-bridge";
 
 const BOT_STATUS_CACHE_TTL_MS = 15_000;
 
@@ -261,6 +270,126 @@ async function updateStatusBar(
   }
 }
 
+function isInsideDirectory(candidatePath: string, rootDir: string): boolean {
+  try {
+    const resolvedRoot = fs.existsSync(rootDir) ? fs.realpathSync(rootDir) : path.resolve(rootDir);
+    const resolvedCandidate = fs.existsSync(candidatePath)
+      ? fs.realpathSync(candidatePath)
+      : path.resolve(candidatePath);
+    const rel = path.relative(resolvedRoot, resolvedCandidate);
+    return !rel.startsWith("..") && !path.isAbsolute(rel);
+  } catch {
+    return false;
+  }
+}
+
+async function pickFocusedLocalWorkspace(
+  orca: OrcaWorkerApi
+): Promise<{ id: string; path: string } | null> {
+  try {
+    const ctx = await orca.host.call("workspace.readContext");
+    const focusedId =
+      typeof ctx?.workspaceId === "string"
+        ? ctx.workspaceId
+        : typeof (ctx?.workspace as { id?: string } | undefined)?.id === "string"
+          ? (ctx.workspace as { id: string }).id
+          : null;
+    const focusedPathDirect =
+      typeof (ctx?.workspace as { path?: string } | undefined)?.path === "string"
+        ? (ctx.workspace as { path: string }).path
+        : null;
+
+    const listRes = await orca.host.call("workspace.list");
+    const workspaces = Array.isArray(listRes?.workspaces)
+      ? (listRes.workspaces as Array<Record<string, unknown>>)
+      : [];
+    const localWorkspaces = workspaces.filter(
+      (w) =>
+        typeof w.id === "string" &&
+        typeof w.path === "string" &&
+        w.path.trim().length > 0 &&
+        (w.hostId === null || w.hostId === "local" || w.hostId === undefined)
+    );
+    if (focusedId) {
+      const focused = localWorkspaces.find((w) => w.id === focusedId);
+      if (focused) {
+        return { id: String(focused.id), path: String(focused.path) };
+      }
+    }
+    if (focusedId && focusedPathDirect && fs.existsSync(focusedPathDirect)) {
+      return { id: focusedId, path: focusedPathDirect };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function ensureGitExcludeSafe(workspacePath: string, pattern = `${BRIDGE_DIR_NAME}/`): void {
+  const absRoot = path.resolve(workspacePath);
+  const dotGit = path.join(absRoot, ".git");
+  if (!fs.existsSync(dotGit)) return;
+
+  let gitDir = "";
+  try {
+    const stat = fs.statSync(dotGit);
+    if (stat.isDirectory()) {
+      gitDir = dotGit;
+    } else {
+      const content = fs.readFileSync(dotGit, "utf8");
+      const m = /^gitdir:\s*(.+)$/m.exec(content);
+      if (!m) return;
+      gitDir = path.resolve(absRoot, m[1]!.trim());
+    }
+  } catch {
+    return;
+  }
+
+  let excludeBase = gitDir;
+  const commonDirFile = path.join(gitDir, "commondir");
+  if (fs.existsSync(commonDirFile)) {
+    try {
+      const commonRel = fs.readFileSync(commonDirFile, "utf8").trim();
+      if (commonRel) excludeBase = path.resolve(gitDir, commonRel);
+    } catch {
+      // fall back to gitDir
+    }
+  }
+
+  try {
+    const infoDir = path.join(excludeBase, "info");
+    fs.mkdirSync(infoDir, { recursive: true });
+    const excludePath = path.join(infoDir, "exclude");
+    const normPattern = pattern.trim();
+    const barePattern = normPattern.replace(/\/$/, "");
+    let existing = "";
+    if (fs.existsSync(excludePath)) {
+      existing = fs.readFileSync(excludePath, "utf8");
+      const lines = existing.split(/\r?\n/).map((l) => l.trim());
+      if (lines.includes(normPattern) || lines.includes(barePattern)) {
+        return;
+      }
+    }
+    const sep = existing && !existing.endsWith("\n") ? "\n" : "";
+    fs.writeFileSync(excludePath, `${existing}${sep}${normPattern}\n`, "utf8");
+  } catch {
+    // non-fatal: ignore if git info/exclude is not writable
+  }
+}
+
+function writeBridgeHsFile(workspacePath: string, reportId: string, content: string): string {
+  const realWorkspace = fs.existsSync(workspacePath)
+    ? fs.realpathSync(workspacePath)
+    : path.resolve(workspacePath);
+  ensureGitExcludeSafe(realWorkspace, `${BRIDGE_DIR_NAME}/`);
+  const bridgeDir = path.join(realWorkspace, BRIDGE_DIR_NAME);
+  fs.mkdirSync(bridgeDir, { recursive: true, mode: 0o700 });
+  const safeId = reportId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const bridgePath = path.join(bridgeDir, `${safeId}.hsreport.md`);
+  fs.writeFileSync(bridgePath, content, { encoding: "utf8", mode: 0o600 });
+  return fs.existsSync(bridgePath) ? fs.realpathSync(bridgePath) : bridgePath;
+}
+
 function cronToRRule(cronExpr: string): string {
   // Basic 5-field cron (min hour * * dow) to RFC5545 RRULE for Orca automations
   const parts = cronExpr.trim().split(/\s+/);
@@ -370,7 +499,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
       const prompt =
         action === "compile_run"
-          ? `请对 Hotspot Studio 批次 ${runId}（任务：${taskName}）执行零 Key 两段式汇合报告：先调用 prepare_run_context("${runId}") 获取热点簇与 valid_signal_ids 白名单，整理 3 行速览与深度解读后调用 commit_report 落盘；若该任务为审核后推，回复 render_visual_card 等我确认再推送。`
+          ? `请对 Hotspot Studio 批次 ${runId}（任务：${taskName}）执行零 Key 两段式汇合报告：先调用 prepare_run_context("${runId}") 获取热点簇、editorial_rules 与 valid_signal_ids 白名单；严格按 editorial_rules 以大白话撰写（3 行速览每句 ≤45 字且禁写源健康日志；一卡一事按「发生了什么 / 有什么影响 / 参考来源收底」排版；正文严禁出现 sig_xxx、slug@vN 或英文标签，证据 ID 全放 cited_signal_ids）后调用 commit_report 落盘；若该任务为审核后推，回复 render_visual_card 等我确认再推送。`
           : String(input?.prompt ?? `查看 Hotspot Studio 总览并汇报最新热点状态。`);
 
       try {
@@ -390,6 +519,143 @@ export default function activate(orca: OrcaWorkerApi): void {
           message: `派发「${s.botName}」Bot 失败：${err instanceof Error ? err.message : String(err)}`,
         });
       }
+    })
+  );
+
+  activeDisposables.push(
+    orca.panels.handle("studio.openReportEditor", async (input) => {
+      if (!isActive || epoch !== activationEpoch) {
+        return toStrictOrcaJson({
+          ok: false,
+          mode: "none",
+          message: "Worker 已停用，请稍后重试。",
+        });
+      }
+      const reportId = String(input?.report_id ?? "").trim();
+      if (!reportId) {
+        return toStrictOrcaJson({
+          ok: false,
+          mode: "none",
+          message: "缺少 report_id 参数。",
+        });
+      }
+      const s = await readSettings(orca);
+      return withRuntime(s, async ({ studio }) => {
+        try {
+          const exported = studio.taskRuns.exportReportHsFile(reportId);
+          let openPath = exported.filePath;
+          let bridged = false;
+          let targetWorkspace: { id: string; path: string } | null = null;
+
+          // Always stay inside the currently focused local workspace (folder OR git worktree)
+          // by bridging .hsreport.md into .hotspot-bridge/ (auto-ignored via .git/info/exclude).
+          // If no focused local workspace is available, fall back to in-panel drawer instead of
+          // letting `orca plugin open --editor` spawn/switch to an external exports workspace!
+          const focusedWorkspace = await pickFocusedLocalWorkspace(orca);
+          if (focusedWorkspace) {
+            targetWorkspace = focusedWorkspace;
+            if (!isInsideDirectory(exported.filePath, focusedWorkspace.path)) {
+              try {
+                openPath = writeBridgeHsFile(focusedWorkspace.path, reportId, exported.content);
+                bridged = true;
+              } catch {
+                return toStrictOrcaJson({
+                  ok: false,
+                  mode: "fallback",
+                  reportId,
+                  filePath: exported.filePath,
+                  openPath: exported.filePath,
+                  bridged: false,
+                  message: "无法在当前工作区创建临时审阅桥接文件，已降级为工作台内阅读（避免切换项目）。",
+                });
+              }
+            }
+          } else {
+            return toStrictOrcaJson({
+              ok: false,
+              mode: "fallback",
+              reportId,
+              filePath: exported.filePath,
+              openPath: exported.filePath,
+              bridged: false,
+              message: "当前未聚焦本机工作区，已降级为工作台内阅读（避免跳转到其他项目）。",
+            });
+          }
+
+          if (process.env.HOTSPOT_SKIP_EDITOR_OPEN === "1") {
+            return toStrictOrcaJson({
+              ok: true,
+              mode: "skipped",
+              reportId,
+              filePath: exported.filePath,
+              openPath,
+              bridged,
+              message: `已导出并在测试模式跳过打开《${exported.report.title}》`,
+            });
+          }
+
+          const bin = resolveOrcaBin();
+          try {
+            await execFileAsync(
+              bin,
+              ["plugin", "open", ORCA_PLUGIN_KEY, "--editor", openPath, "--json"],
+              { timeout: 12_000 }
+            );
+            return toStrictOrcaJson({
+              ok: true,
+              mode: "custom-editor",
+              reportId,
+              filePath: exported.filePath,
+              openPath,
+              bridged,
+              message: bridged
+                ? `已在中间宽屏审阅器打开《${exported.report.title}》（不切走当前对话）`
+                : `已在中间宽屏审阅器打开《${exported.report.title}》`,
+            });
+          } catch {
+            // Fallback to native Orca editor.open when inside a known workspace
+            if (targetWorkspace && isInsideDirectory(openPath, targetWorkspace.path)) {
+              try {
+                const rel = path
+                  .relative(targetWorkspace.path, openPath)
+                  .split(path.sep)
+                  .join("/");
+                await orca.host.call("editor.open", {
+                  workspaceId: targetWorkspace.id,
+                  path: rel,
+                });
+                return toStrictOrcaJson({
+                  ok: true,
+                  mode: "editor",
+                  reportId,
+                  filePath: exported.filePath,
+                  openPath,
+                  bridged,
+                  message: `已在 Orca 编辑器打开《${exported.report.title}》`,
+                });
+              } catch {
+                // fall through
+              }
+            }
+          }
+
+          return toStrictOrcaJson({
+            ok: false,
+            mode: "fallback",
+            reportId,
+            filePath: exported.filePath,
+            openPath,
+            bridged,
+            message: "无法拉起 Orca 中间审阅器，已降级为工作台内阅读。",
+          });
+        } catch (err) {
+          return toStrictOrcaJson({
+            ok: false,
+            mode: "none",
+            message: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
     })
   );
 

@@ -20,7 +20,11 @@ import {
 } from "../types.js";
 import type { DirectionService } from "./directions.js";
 import type { SkillRegistryService } from "./skills.js";
-import { BUILTIN_TEMPLATES } from "./templates.js";
+import {
+  BUILTIN_TEMPLATES,
+  EDITORIAL_GUIDELINES,
+  type TemplateService,
+} from "./templates.js";
 import { computeFingerprint, convergeSignals, type ConvergedCluster } from "./convergence.js";
 import { runSkillAdapter, type ExecCliLike, type FetchLike } from "../adapters/runner.js";
 
@@ -30,7 +34,8 @@ export class TaskRunService {
     private readonly directions: DirectionService,
     private readonly skills: SkillRegistryService,
     private readonly secrets: SecretVault,
-    private readonly exportsDir: string
+    private readonly exportsDir: string,
+    private readonly templates?: TemplateService
   ) {}
 
   private mapTask(row: Record<string, unknown>): TaskRecord {
@@ -173,6 +178,19 @@ export class TaskRunService {
     }
 
     const templateId = TemplateIdSchema.parse(input.template_id ?? "brief_3min");
+    const resolvedTpl =
+      this.templates?.get(templateId) ??
+      (Object.prototype.hasOwnProperty.call(BUILTIN_TEMPLATES, templateId)
+        ? BUILTIN_TEMPLATES[templateId]
+        : null);
+    if (!resolvedTpl) {
+      throw new HotspotError({
+        code: "TEMPLATE_NOT_FOUND",
+        message: `未找到输出模板: ${templateId}`,
+        recovery: "agent",
+        fix: "请调用 template_list 查看可用内置及自定义模板 ID。",
+      });
+    }
     const now = new Date().toISOString();
     const existing = input.id ? this.getTask(input.id) : this.getTask(input.name);
 
@@ -231,6 +249,29 @@ export class TaskRunService {
         existing.id
       );
     return { task: this.getTask(existing.id)!, created: false };
+  }
+
+  setTaskEnabled(taskIdOrName: string, enabled: boolean): TaskRecord {
+    const existing = this.getTask(taskIdOrName);
+    if (!existing) {
+      throw new HotspotError({
+        code: "TASK_NOT_FOUND",
+        message: `未找到汇报任务: ${taskIdOrName}`,
+        recovery: "agent",
+        fix: "请调用 task_list 获取有效的任务 ID。",
+      });
+    }
+    this.db
+      .prepare(`UPDATE tasks SET enabled = ?, updated_at = ? WHERE id = ?`)
+      .run(enabled ? 1 : 0, new Date().toISOString(), existing.id);
+    return this.getTask(existing.id)!;
+  }
+
+  deleteTask(taskIdOrName: string): boolean {
+    const existing = this.getTask(taskIdOrName);
+    if (!existing) return false;
+    const res = this.db.prepare(`DELETE FROM tasks WHERE id = ?`).run(existing.id);
+    return Number(res.changes ?? 0) > 0;
   }
 
   getRun(runId: string): RunRecord | null {
@@ -578,20 +619,55 @@ export class TaskRunService {
         ? `${okCount}/${totalCount} 源成功`
         : `${okCount}/${totalCount} 源成功，未纳入：${failedSkills.join("、")}`;
 
+    const deltaLabelMap: Record<string, string> = {
+      new: "新冒头",
+      rising: "持续升温",
+      steady: "持续关注",
+      cooling: "热度退潮",
+    };
+
+    const resolvedTemplate =
+      this.templates?.get(task.template_id) ??
+      BUILTIN_TEMPLATES[task.template_id] ??
+      BUILTIN_TEMPLATES.brief_3min!;
+
+    const toneLabelMap: Record<string, string> = {
+      plain: "大白话直给（结论先行、不说空话）",
+      executive: "专业简报（客观克制、数据优先）",
+      spoken: "口语播报（自然顺口、适合口播与分享）",
+    };
+    const densityLabelMap: Record<string, string> = {
+      compact: "精简（每方向 Top 3 条重点）",
+      standard: "标准（每方向 Top 5 条重点）",
+      deep: "深度拆解（含脉络、正反观点与影响）",
+    };
+
     return {
       run_id: run.id,
       task_id: task.id,
       task_name: task.name,
       prep_token: prepToken,
-      template: BUILTIN_TEMPLATES[task.template_id],
+      template: {
+        ...resolvedTemplate,
+        tone_label_zh: toneLabelMap[resolvedTemplate.tone ?? "plain"] ?? "大白话直给",
+        density_label_zh: densityLabelMap[resolvedTemplate.density ?? "standard"] ?? "标准",
+      },
+      editorial_rules: EDITORIAL_GUIDELINES,
       resolved_directions: run.resolved_directions.map((d) => ({
         slug: d.slug,
         name: d.name,
         version: d.version,
         domain: d.config.domain,
         keywords: d.config.keywords,
+        exclude_keywords: d.config.exclude_keywords ?? [],
+        analysis_focus:
+          d.config.analysis_focus?.trim() ||
+          d.config.output_style?.custom_instructions?.trim() ||
+          "",
       })),
       source_health_summary: sourceHealthSummary,
+      source_health_display_note:
+        "工作台顶部已自动展示信源覆盖状态，严禁把源健康披露或失败信源技术名写入 summary_3lines。",
       skill_results: run.skill_results,
       valid_signal_ids: validSignalIds,
       clusters: clusters.map((c) => ({
@@ -600,6 +676,7 @@ export class TaskRunService {
         score: c.score,
         resonance_count: c.resonance_count,
         delta_tag: c.delta_tag,
+        delta_label_zh: deltaLabelMap[c.delta_tag] ?? "持续关注",
         signals: c.signals.map((s) => ({
           id: s.id,
           skill_id: s.skill_id,
@@ -612,6 +689,76 @@ export class TaskRunService {
         })),
       })),
     };
+  }
+
+  private validateReportReadability(params: {
+    title: string;
+    summary_3lines: string[];
+    content_md: string;
+  }): void {
+    const stripMdUrls = (text: string) => text.replace(/\]\((https?:\/\/[^)\s]+)\)/gi, "](url)");
+    const proseWithoutUrls = stripMdUrls(
+      `${params.title}\n${params.summary_3lines.join("\n")}\n${params.content_md}`
+    );
+
+    const issues: string[] = [];
+
+    const leakedSigMatch = proseWithoutUrls.match(/\bsig_[a-z0-9]{6,}\b/i);
+    if (leakedSigMatch) {
+      issues.push(
+        `标题/速览/正文中混入了内部信号编号（如 ${leakedSigMatch[0]}）；信号溯源只需放进 cited_signal_ids 参数，正文请删除所有 sig_xxx，改为末尾「参考来源」一行中文链接。`
+      );
+    }
+
+    const leakedSlugMatch = proseWithoutUrls.match(
+      /[（(]\s*[a-z0-9]+(?:-[a-z0-9]+)*@v\d+\s*[)）]/i
+    );
+    if (leakedSlugMatch) {
+      issues.push(
+        `标题或正文中混入了内部方向代号（${leakedSlugMatch[0]}），请改为自然中文方向名（如「股市热点」「科技与 AI」）。`
+      );
+    }
+
+    const leakedDeltaMatch = proseWithoutUrls.match(
+      /(?:[\u4e00-\u9fff】》」"'）)]\s*[（(]\s*(?:steady|rising|cooling|new)\s*[)）]|（\s*(?:steady|rising|cooling|new)\s*）)/i
+    );
+    if (leakedDeltaMatch) {
+      issues.push(
+        `正文中混入了英文内部状态标签（${leakedDeltaMatch[0].trim()}），请改为中文表述或删除。`
+      );
+    }
+
+    const summaryDiagRe =
+      /(源健康披露|builtin-rss-hotlist|last30days-cn|horizon-radar|deepxiv-cli|未纳入[:：]|原生搜索降级)/i;
+    const summaryText = params.summary_3lines.join("\n");
+    const diagMatch = summaryText.match(summaryDiagRe);
+    if (diagMatch) {
+      issues.push(
+        `summary_3lines 中夹杂了系统/爬虫运维信息（${diagMatch[0]}）；3 行速览只写面向读者的核心新闻结论，信源覆盖已由工作台顶部状态条自动展示。`
+      );
+    }
+
+    const MAX_SUMMARY_LINE_CHARS = 90;
+    const longLineIdx = params.summary_3lines.findIndex((line) => {
+      const visible = line.replace(/\*\*/g, "").trim();
+      return visible.length > MAX_SUMMARY_LINE_CHARS;
+    });
+    if (longLineIdx !== -1) {
+      const visibleLen = params.summary_3lines[longLineIdx]!.replace(/\*\*/g, "").trim().length;
+      issues.push(
+        `summary_3lines 第 ${longLineIdx + 1} 条过长（${visibleLen} 字，上限 ${MAX_SUMMARY_LINE_CHARS} 字）；请压缩为 1 句核心结论（建议 25–45 字，格式：主题词：一句话结论）。`
+      );
+    }
+
+    if (issues.length > 0) {
+      throw new HotspotError({
+        code: "REPORT_READABILITY_VIOLATION",
+        message: `报告未通过可读性质量门禁：\n- ${issues.join("\n- ")}`,
+        recovery: "agent",
+        fix: "请按 prepare_run_context 返回的 editorial_rules 改写为干净、大白话、无机器码的中文报告后重新调用 commit_report。",
+        details: { issues },
+      });
+    }
   }
 
   commitReport(params: {
@@ -665,6 +812,12 @@ export class TaskRunService {
         fix: "移除报告中的明文 Webhook URL、Secret 或 API Key 后重新提交。",
       });
     }
+
+    this.validateReportReadability({
+      title: params.title,
+      summary_3lines: params.summary_3lines,
+      content_md: params.content_md,
+    });
 
     const task = this.getTask(run.task_id)!;
     const topScore = signals.reduce((m, s) => Math.max(m, s.score), 0);
@@ -775,6 +928,25 @@ export class TaskRunService {
     return this.getReport(report.id)!;
   }
 
+  setReportReviewStatus(
+    reportId: string,
+    reviewStatus: ReportRecord["review_status"]
+  ): ReportRecord {
+    const report = this.getReport(reportId);
+    if (!report) {
+      throw new HotspotError({
+        code: "REPORT_NOT_FOUND",
+        message: `未找到报告: ${reportId}`,
+        recovery: "agent",
+        fix: "请检查 report_id。",
+      });
+    }
+    this.db
+      .prepare(`UPDATE reports SET review_status = ?, updated_at = ? WHERE id = ?`)
+      .run(reviewStatus, new Date().toISOString(), report.id);
+    return this.getReport(report.id)!;
+  }
+
   exportReportMarkdown(reportId: string): { filePath: string; content: string } {
     const report = this.getReport(reportId);
     if (!report) {
@@ -787,15 +959,15 @@ export class TaskRunService {
     }
     const run = this.getRun(report.run_id);
     const dirSummary = (run?.resolved_directions ?? [])
-      .map((d) => `${d.slug}@v${d.version}`)
-      .join(", ");
+      .map((d) => `${d.name} v${d.version}`)
+      .join(" · ");
 
     const md = [
       `# ${report.title}`,
       ``,
-      `> 报告 ID: \`${report.id}\` · 批次: \`${report.run_id}\` · 锁定方向版本: \`${dirSummary}\` · 生成时间: \`${report.created_at}\``,
+      `> 覆盖方向：${dirSummary || "默认方向"} · 生成时间：${report.created_at.slice(0, 16).replace("T", " ")}`,
       ``,
-      `## 3 行核心速览`,
+      `## 今日 3 句速览`,
       ...report.summary_3lines.map((line) => `- ${line}`),
       ``,
       report.content_md,
@@ -809,5 +981,60 @@ export class TaskRunService {
     const filePath = assertPathInside(this.exportsDir, fileName);
     fs.writeFileSync(filePath, md, { encoding: "utf8", mode: 0o600 });
     return { filePath, content: md };
+  }
+
+  exportReportHsFile(reportId: string): {
+    filePath: string;
+    content: string;
+    report: ReportRecord;
+  } {
+    const report = this.getReport(reportId);
+    if (!report) {
+      throw new HotspotError({
+        code: "REPORT_NOT_FOUND",
+        message: `未找到报告: ${reportId}`,
+        recovery: "agent",
+        fix: "请检查 report_id。",
+      });
+    }
+    const run = this.getRun(report.run_id);
+    const task = this.getTask(report.task_id);
+    const dirSummary = (run?.resolved_directions ?? [])
+      .map((d) => `${d.name} v${d.version}`)
+      .join(" · ");
+    const safeTitle = report.title.replace(/"/g, '\\"');
+    const safeTaskName = (task?.name ?? "").replace(/"/g, '\\"');
+
+    const content = [
+      `---`,
+      `hotspot_studio: true`,
+      `report_id: "${report.id}"`,
+      `run_id: "${report.run_id}"`,
+      `task_id: "${report.task_id}"`,
+      `task_name: "${safeTaskName}"`,
+      `title: "${safeTitle}"`,
+      `directions: "${dirSummary}"`,
+      `review_status: "${report.review_status}"`,
+      `item_count: ${report.item_count}`,
+      `top_score: ${report.top_score}`,
+      `created_at: "${report.created_at}"`,
+      `---`,
+      ``,
+      `# ${report.title}`,
+      ``,
+      `## 今日 3 句速览`,
+      ...report.summary_3lines.map((line) => `- ${line}`),
+      ``,
+      report.content_md,
+      ...(report.user_notes.trim()
+        ? [``, `---`, ``, `## 人工批注（USER_NOTES）`, ``, report.user_notes]
+        : []),
+      ``,
+    ].join("\n");
+
+    const fileName = `${report.id}.hsreport.md`;
+    const filePath = assertPathInside(this.exportsDir, fileName);
+    fs.writeFileSync(filePath, content, { encoding: "utf8", mode: 0o600 });
+    return { filePath, content, report };
   }
 }

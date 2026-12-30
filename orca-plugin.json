@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "hotspot-studio",
   "name": "Hotspot Studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local-First 市场热点分析工作台：独立 Skill 管理模块、多版本分析方向、多任务多时间点汇合、零 Key 两段式分析、飞书 Webhook 审核推送与「热点分析」Bot 独立闭环。",
   "icon": "assets/icon.png",
   "engines": {
@@ -12,6 +12,7 @@
   "main": "dist/orca/worker.js",
   "capabilities": [
     { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
     { "kind": "notifications:show" },
     { "kind": "settings:own" },
     { "kind": "storage:own" },
@@ -27,6 +28,18 @@
         "entry": "ui/dist/index.html",
         "ui": "html",
         "whenHidden": "keep"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "report-viewer",
+        "title": "热点报告审阅",
+        "icon": "assets/icon.png",
+        "extensions": [".hsreport.md"],
+        "entry": "ui/dist/editor.html",
+        "priority": "default",
+        "contentKind": "text",
+        "frame": "isolated"
       }
     ],
     "statusBarItems": [
